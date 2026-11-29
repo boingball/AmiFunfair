@@ -42,7 +42,7 @@ Core gameplay and the 68k rendering paths can be checked with
 frames and prints the elapsed milliseconds after restoring the display.
 
 In FS-UAE on the stock A1200 profile (68020/AGA, Kickstart 3.2.2), those
-32 frames took 10.363 seconds in 2D and 39.903 seconds in 3D. The matching
+32 frames took 9.200 seconds in 2D and 40.012 seconds in 3D. The matching
 baseline took 11.160 and 40.606 seconds. These timings include native
 presentation and apply to the emulated profile.
 
