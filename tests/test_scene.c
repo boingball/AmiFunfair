@@ -6,6 +6,7 @@
 static Park p;
 static uint8_t chunky[MAX_SCREEN_W*MAX_SCREEN_H],planar[MAX_SCREEN_W/8*MAX_SCREEN_H*5];
 static uint8_t cache[MAX_SCREEN_W/8*MAX_SCREEN_H*5];
+int platform_file(void *data,uint32_t bytes,int action){(void)data;(void)bytes;(void)action;return 0;}
 int platform_init(void){return 0;}int platform_begin(struct surf *s){(void)s;return 0;}
 void platform_end(void){}void platform_shutdown(void){}void platform_input(Input *i){(void)i;}
 uint32_t platform_ms(void){return 0;}
@@ -100,9 +101,31 @@ static void culling_checks(void){
  p.items[0].used=1;p.items[0].type=HELTER;p.items[0].x=3;p.items[0].y=3;p.items[0].ex=p.items[0].xx=-1;
  for(i=0;i<2;i++){p.view_2d=i;r_setup(chunky,320,200);scene_draw(&p,&s);assert(scene_counts.items==0&&scene_counts.cells<MAP*MAP);}
 }
+static void report_flow(void){
+ Input in={0};
+ park_scenario(&p,SEASIDE);p.view_2d=1;
+ in.left=1;in.mx=100;in.my=90;game_input(&p,&in);
+ assert(p.selected==0&&p.paused&&!p.report&&p.view_2d);
+ assert(park_status(&p,&p.items[0])==STATUS_WORN);
+ p.items[0].condition=8;assert(park_status(&p,&p.items[0])==STATUS_BROKEN);
+ p.items[4].stock=0;assert(park_status(&p,&p.items[4])==STATUS_SOLD_OUT);
+ p.report=REPORT_PARK;p.guests[8].used=1;p.guests[8].thought=LONG_QUEUE;p.guests[8].complaint_item=1;
+ game_input(&p,&in);assert(p.selected==0&&p.guest_selected<0&&!p.report);
+ p.report=REPORT_PARK;p.guests[8].thought=THIRSTY;p.guests[8].complaint_item=0;
+ game_input(&p,&in);assert(p.selected<0&&p.guest_selected==8&&!p.report);
+ p.report=REPORT_RESULTS;p.result=2;p.day=3;p.ticks=2*DAY_TICKS;p.paused=0;
+ park_tick(&p);assert(p.ticks==2*DAY_TICKS);
+ in.my=115;in.mx=170;game_input(&p,&in);
+ assert(!p.report&&p.day==3);park_tick(&p);assert(p.ticks==2*DAY_TICKS+1);
+ p.report=REPORT_RESULTS;in.mx=80;game_input(&p,&in);
+ assert(p.report==REPORT_PARK&&p.day==1&&!p.result&&p.scenario==SEASIDE);
+ park_init(&p,0);
+ park_path_stroke(&p,GATE_X,GATE_Y-5,GATE_X+4,GATE_Y-8,0);
+ assert(p.reachable[GATE_Y-8][GATE_X+4]&&p.spent==7*20);
+}
 int main(void){
  int mode,i,t,r,x,y,sx,sy,checks=0;Input in={0};struct pvert v;
- view_and_pan_checks();topdown_build_check();culling_checks();cache_invalidation();park_demo(&p);for(mode=0;mode<DETAIL_COUNT;mode++)render_compare(mode);
+ report_flow();view_and_pan_checks();topdown_build_check();culling_checks();cache_invalidation();park_demo(&p);for(mode=0;mode<DETAIL_COUNT;mode++)render_compare(mode);
  /* Every ride model draws identically through the PC chunky and Amiga planar paths. */
  for(t=0;t<ITEM_COUNT;t++)for(r=0;r<4;r++){
   park_init(&p,0);p.started=1;park_choose(&p,t);p.rotation=r;assert(park_place(&p,10,10));

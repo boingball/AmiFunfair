@@ -1,4 +1,5 @@
 #include "game.h"
+#include <stdio.h>
 #include "render.h"
 #include <SDL.h>
 #include <stdio.h>
@@ -9,6 +10,19 @@ static SDL_Texture *texture;
 static uint8_t pixels[MAX_SCREEN_W*MAX_SCREEN_H];
 static uint32_t argb[MAX_SCREEN_W*MAX_SCREEN_H];
 static int mx=160,my=100;
+int platform_file(void *data,uint32_t bytes,int action){
+ const char *name="AmiFunFair.save",*temporary="AmiFunFair.tmp";
+ FILE *file=fopen(action==1?temporary:name,action==1?"wb":"rb");
+ size_t count;
+ int closed;
+ if(!file)return 0;
+ count=action==1?fwrite(data,1,bytes,file):fread(data,1,bytes,file);
+ closed=fclose(file)==0;
+ if(action==2)return closed&&count==bytes;
+ if(closed&&count==bytes&&rename(temporary,name)==0)return 1;
+ remove(temporary);
+ return 0;
+}
 int platform_init(void){
  if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_TIMER)){fprintf(stderr,"SDL: %s\n",SDL_GetError());return 0;}
  window=SDL_CreateWindow("AmiFunFair - Ami3D prototype",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,960,600,SDL_WINDOW_RESIZABLE);
@@ -42,7 +56,8 @@ static int key(SDL_Keycode k){switch(k){
  case SDLK_LEFT:return KEY_LEFT;case SDLK_RIGHT:return KEY_RIGHT;case SDLK_UP:return KEY_UP;case SDLK_DOWN:return KEY_DOWN;
  case SDLK_q:return KEY_ORBIT_L;case SDLK_e:return KEY_ORBIT_R;case SDLK_PLUS:case SDLK_EQUALS:case SDLK_KP_PLUS:return KEY_ZOOM_IN;
  case SDLK_MINUS:case SDLK_KP_MINUS:return KEY_ZOOM_OUT;case SDLK_SPACE:return KEY_PAUSE;case SDLK_h:case SDLK_F1:return KEY_HELP;
- case SDLK_v:return KEY_VIEW;case SDLK_d:return KEY_DETAIL;case SDLK_F10:return KEY_QUIT;case SDLK_TAB:return KEY_TAB;default:return KEY_NONE;
+ case SDLK_v:return KEY_VIEW;case SDLK_m:return KEY_MAP;case SDLK_i:return KEY_REPORT;
+ case SDLK_s:case SDLK_F5:return KEY_SAVE;case SDLK_l:case SDLK_F6:return KEY_LOAD;case SDLK_d:return KEY_DETAIL;case SDLK_F10:return KEY_QUIT;case SDLK_TAB:return KEY_TAB;default:return KEY_NONE;
 }}
 void platform_input(Input *in){SDL_Event e;
  while(SDL_PollEvent(&e)){switch(e.type){
@@ -55,7 +70,7 @@ void platform_input(Input *in){SDL_Event e;
  }}in->mx=mx;in->my=my;in->held=!!(SDL_GetMouseState(0,0)&SDL_BUTTON_LMASK);
 }
 uint32_t platform_ms(void){return SDL_GetTicks();}
-void platform_shutdown(void){SDL_ShowCursor(SDL_ENABLE);if(texture)SDL_DestroyTexture(texture);if(renderer)SDL_DestroyRenderer(renderer);if(window)SDL_DestroyWindow(window);SDL_Quit();}
+void platform_shutdown(void){SDL_ShowCursor(SDL_ENABLE);if(texture)SDL_DestroyTexture(texture);if(renderer)SDL_DestroyRenderer(renderer);if(window)SDL_DestroyWindow(window);SDL_Quit();texture=0;renderer=0;window=0;}
 #ifndef FAIR_NO_MAIN
 int main(void){return game_run(0);}
 #endif

@@ -12,6 +12,46 @@ static void build_ride(void){
  assert(park_place(&p,TX(15),TY(25)));assert(p.pending==-1&&p.items[0].complete);
 }
 static void connect_ride(void){assert(park_path(&p,TX(15),TY(24)));assert(park_path(&p,TX(15),TY(25)));assert(park_path(&p,TX(16),TY(24)));assert(p.items[0].connected);}
+static void weekend_checks(void){
+ static uint8_t save[PARK_SAVE_BYTES];
+ int i;
+ park_scenario(&p,SEASIDE);
+ assert(p.report&&p.items[0].condition<25&&!park_unlocked(&p,CORKSCREW));
+ assert(!park_path(&p,GATE_X+15,GATE_Y-5));
+ for(i=0;i<2*DAY_TICKS;i++)park_tick(&p);
+ assert(p.result==2&&p.arrivals>=24);
+ park_scenario(&p,SEASIDE);
+ p.ticket=17;p.items[0].price=6;
+ assert(park_hire(&p,1));p.items[0].repair=1;
+ assert(park_choose(&p,COFFEE)&&park_place(&p,GATE_X-3,GATE_Y-4));
+ assert(park_choose(&p,TOILETS)&&park_place(&p,GATE_X+1,GATE_Y-4));
+ p.items[6].stock=p.items[6].stock_order=80;
+ p.items[4].stock=p.items[4].stock_order=80;
+ p.items[5].stock=p.items[5].stock_order=80;
+ for(i=0;i<2*DAY_TICKS;i++)park_tick(&p);
+ assert(p.result==1&&p.rating>=65&&p.weekend_net>0);
+ assert(p.items[6].last_sales>0&&p.items[0].visitors>0);
+ park_save_encode(&p,save);
+ park_init(&p,0);
+ assert(park_save_decode(&p,save)&&p.scenario==SEASIDE&&p.result==1);
+ assert(p.items[6].connected&&p.routes[6][GATE_Y][GATE_X]);
+ save[20]^=1;assert(!park_save_decode(&p,save)&&p.scenario==SEASIDE);
+ park_scenario(&p,TOWN_SQUARE);
+ assert(!park_can_place(&p,BOUNCY,4,4,0));
+ assert(park_research(&p)&&!park_research(&p));
+ p.ticks=DAY_TICKS-1;park_tick(&p);
+ assert(p.research==1&&park_unlocked(&p,WOODEN)&&!park_unlocked(&p,CORKSCREW));
+ build_ride();connect_ride();
+ assert(park_queue(&p,p.items[0].ex,p.items[0].ey));
+ assert(park_queue(&p,p.items[0].ex,p.items[0].ey+1));
+ for(i=0;i<12;i++){
+  Guest *g=&p.guests[i];g->used=1;g->wallet=20;g->mood=70;g->target=0;
+  g->x=g->nx=(uint8_t)p.items[0].ex;g->y=g->ny=(uint8_t)p.items[0].ey;
+ }
+ park_tick(&p);
+ assert(p.items[0].visitors==8&&p.items[0].queue_length==4);
+ assert(p.guests[11].wait==1);
+}
 int main(void){
  int d,t,r,x,y,w,h,i;int32_t cash;
  for(d=0;d<3;d++){park_init(&p,d);assert(p.cash==(d==0?500000:d==1?250000:100000));}
@@ -66,5 +106,6 @@ int main(void){
  assert(park_path(&p,GATE_X-2,41));
  assert(p.routes[0][41][GATE_X-2]==(1u<<3));
  for(i=0;i<1600;i++)park_tick(&p);assert(p.items[0].visitors>0);
+ weekend_checks();
  puts("park: all 21 items x 4 rotations, gates, refunds, routes, guests, pricing, staff and economy passed");return 0;
 }

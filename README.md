@@ -13,8 +13,8 @@ example. Starting money is exactly **500,000 / 250,000 / 100,000**.
 Target: **68020 or better**, ECS/AGA, mouse, at least 2 MB available memory, with Fast RAM strongly recommended.
 A **68020/68030 with at least 2 MB Fast RAM** is a useful testing baseline.
 The Amiga game starts in the 2D management view at 320x200 in 32 colours.
-Use **V** to switch to the 3D ride view or return to 2D. **D** or
-**Park > Detail** cycles through the supported modes, which fit PAL and NTSC.
+Use **V** to switch to the 3D ride view or return to 2D. **D** or **Park > Detail** cycles through
+the supported modes, which fit PAL and NTSC.
 Fast RAM drawing is selected automatically when its allocation succeeds;
 otherwise the engine draws directly into chip RAM. No FPU is needed.
 
@@ -41,10 +41,46 @@ Core gameplay and the 68k rendering paths can be checked with
 `AmiFunFair BENCH3D` from the Amiga Shell. Each runs 32 Normal-detail showcase
 frames and prints the elapsed milliseconds after restoring the display.
 
-In FS-UAE on the stock A1200 profile (68020/AGA, Kickstart 3.2.2), those
+In the earlier terrain-cache pass, FS-UAE on the stock A1200 profile (68020/AGA, Kickstart 3.2.2), those
 32 frames took 9.200 seconds in 2D and 40.012 seconds in 3D. The matching
 baseline took 11.160 and 40.606 seconds. These timings include native
 presentation and apply to the emulated profile.
+
+## Weekend scenarios
+
+**Seaside** opens a struggling coastal fair. **Town Square** starts with
+limited building space and a small budget. Both score your first two park
+days. Finish with positive operating profit, 24 arrivals and happiness of
+at least 65. Dismiss the opening report to start the clock. Space pauses
+simulation while you plan or build. Research costs 1,200 and unlocks a set of
+rides the following day. Sandbox difficulty buttons and Showcase are still
+available from the title screen. At the end of the second day, the results
+show each goal and give you the choice to retry or keep playing.
+The Seaside briefing can also jump to the worn coaster while time stays
+paused. Press Space when you are ready.
+
+- **I** opens the park report with operating results and common guest
+  complaints. Click a person in 2D with the selection tool to inspect their
+  needs, budget and mood. Click a complaint in the report to jump to the
+  affected attraction or guest. In 2D, a yellow exclamation mark means high
+  wear, a red exclamation mark means a breakdown, two lines mean a full
+  queue, and a red box means a shop has sold out.
+- Under **Paths**, paint blue queue tiles from a ride entrance in a straight
+  line. Dragging the path or queue brush fills skipped tiles and updates
+  routes once per stroke segment. The entrance holds four waiting guests. Connected queue tiles add
+  three places each, up to four tiles per direction.
+- The ride panel shows queue length and wear. Hire a mechanic under **Staff**
+  and use **Fix** on a ride to request a repair. Higher speeds clear riders
+  sooner and add more wear. Coffee serves thirsty guests, food stands serve
+  hungry guests and toilets improve comfort.
+- At a shop, use **Order** to set the next day's stock. The panel shows current
+  stock, yesterday's sales and net income. Restocks, wages, upkeep and theft
+  are included in park operating results.
+- **M** shows a clickable park map. **S** or **F5** saves. **L** or
+  **F6** loads. The Park tab also has Save, Load and Quit buttons. On Amiga the
+  save lives on the boot volume at `SYS:AmiFunFair.save`, so a build launched
+  from a read-only NAS can still save to a writable system volume. PC saves
+  use the working directory. Saves are versioned for this build format.
 
 ## 68020 responsiveness and performance
 

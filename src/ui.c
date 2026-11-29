@@ -59,10 +59,113 @@ static void button(const struct surf *s,int x,int y,int w,int h,const char *name
 static void brief(const struct surf *s,int x,int y,const char *name,int max,int col){
  char b[64];int i=0;max=imin(max,(int)sizeof(b)-1);while(name[i]&&i<max){b[i]=name[i];i++;}b[i]=0;ui_text(s,x,y,b,col);
 }
-static int inspector(const Park *p){return p->tool==BUILD||p->selected>=0;}
+static int inspector(const Park *p){return p->tool==BUILD||p->selected>=0||p->guest_selected>=0;}
+static int guest_at(const Park *p,int mx,int my){
+ int best=-1,distance=25;
+ if(!p->view_2d)return -1;
+ for(int i=0;i<MAX_GUESTS;i++){
+  const Guest *g=&p->guests[i];
+  int sx,sy,t,dx,dy,d;
+  if(!g->used||g->riding)continue;
+  t=g->progress;
+  topdown_project(p,(g->x*t+g->nx*(8-t))*8+32,(g->y*t+g->ny*(8-t))*8+32,&sx,&sy);
+  dx=mx-sx;dy=my-sy;d=dx*dx+dy*dy;
+  if(d<distance){distance=d;best=i;}
+ }
+ return best;
+}
+static void draw_map(const Park *p,const struct surf *s){
+ panel(s,3,17,72,73);ui_text(s,8,22,"PARK MAP",5);ui_rect(s,7,31,64,54,11);
+ for(int y=1;y<MAP-1;y++)for(int x=1;x<MAP-1;x++)
+  if(p->paths[y][x])ui_pixel(s,70-x,31+y*54/MAP,p->paths[y][x]==2?18:24);
+ for(int i=0;i<MAX_ITEMS;i++)if(p->items[i].used){
+  const Attraction *a=&p->items[i];int w,h;
+  park_dimensions(a->type,a->rotation,&w,&h);
+  ui_rect(s,71-a->x-w,31+a->y*54/MAP,w,imax(1,h*54/MAP),park_status(p,a)==STATUS_OK?13:14);
+ }
+ ui_frame(s,iclamp(70-p->camera_x/64-3,7,64),iclamp(31+p->camera_y*54/(MAP*64)-3,31,78),7,7,5);
+}
+typedef struct { int thought,count,guest; } ComplaintRow;
+static void complaint_rows(const Park *p,ComplaintRow rows[2]){
+ int count[THOUGHT_COUNT]={0},guest[THOUGHT_COUNT]={0};
+ for(int i=0;i<MAX_GUESTS;i++)if(p->guests[i].used&&p->guests[i].thought!=HAPPY){
+  const Guest *g=&p->guests[i];
+  if(!count[g->thought]||(!p->guests[guest[g->thought]].complaint_item&&g->complaint_item))
+   guest[g->thought]=i;
+  count[g->thought]++;
+ }
+ for(int n=0;n<2;n++){
+  int best=HAPPY;
+  for(int i=1;i<THOUGHT_COUNT;i++)if(count[i]>count[best])best=i;
+  rows[n]=(ComplaintRow){best,count[best],guest[best]};
+  count[best]=0;
+ }
+}
+static void focus_complaint(Park *p,int guest,int item){
+ park_cancel(p);
+ p->selected=p->guest_selected=-1;
+ if(item>=0&&item<MAX_ITEMS&&p->items[item].used){
+  const Attraction *a=&p->items[item];int w,h;
+  park_dimensions(a->type,a->rotation,&w,&h);
+  p->camera_x=a->x*64+w*32;p->camera_y=a->y*64+h*32;p->selected=item;
+  park_message(p,guest>=0?guest_thoughts[p->guests[guest].thought]:"Coaster wear is high. Hire a mechanic or close it.");
+ }else if(guest>=0){
+  const Guest *g=&p->guests[guest];
+  p->camera_x=g->x*64+32;p->camera_y=g->y*64+32;p->guest_selected=guest;
+  park_message(p,guest_thoughts[g->thought]);
+ }
+ p->view_2d=1;p->report=REPORT_CLOSED;
+}
+static void draw_results(const Park *p,const struct surf *s){
+ int profit=p->weekend_net>0,attendance=p->arrivals>=24,mood=p->rating>=65;
+ panel(s,54,17,212,115);
+ ui_text(s,63,24,p->result==1?"WEEKEND GOAL MET":"WEEKEND GOAL MISSED",p->result==1?5:14);
+ labelnum(s,63,42,"NET  > 0     ",p->weekend_net,profit?18:14);
+ labelnum(s,63,55,"VISITS >= 24 ",p->arrivals,attendance?18:14);
+ labelnum(s,63,68,"MOOD >= 65   ",p->rating,mood?18:14);
+ ui_text(s,63,86,!profit?"CHECK PRICES AND DAILY COSTS":!attendance?"ADD OPEN, CONNECTED RIDES":
+         !mood?"CHECK GUESTS AND FACILITIES":"ALL THREE TARGETS REACHED",4);
+ button(s,63,106,66,19,"RETRY",0,0);button(s,137,106,120,19,"KEEP PLAYING",0,0);
+}
+static void draw_report(const Park *p,const struct surf *s){
+ ComplaintRow rows[2];
+ if(p->report==REPORT_RESULTS){draw_results(p,s);return;}
+ complaint_rows(p,rows);
+ panel(s,57,17,207,115);
+ ui_text(s,64,22,p->scenario==SEASIDE?"SEASIDE WEEKEND":p->scenario==TOWN_SQUARE?"TOWN SQUARE":"PARK REPORT",5);
+ labelnum(s,64,33,"TODAY NET ",p->daily_net,4);
+ labelnum(s,64,43,"YESTERDAY ",p->last_net,4);
+ labelnum(s,64,53,"HAPPINESS ",p->rating,18);
+ labelnum(s,172,53,"VISITS ",p->arrivals,4);
+ if(p->scenario){
+  labelnum(s,64,63,"WEEKEND NET ",p->weekend_net,4);
+  ui_text(s,64,73,p->result==1?"WEEKEND GOAL MET":p->result==2?"WEEKEND GOAL MISSED":"PROFIT / 24 VISITS / 65 HAPPY",p->result==2?14:5);
+ }else ui_text(s,64,73,"MOST COMMON GUEST THOUGHTS",5);
+ for(int n=0;n<2;n++)if(rows[n].count){
+  ui_rect(s,63,82+n*11,194,10,2);
+  brief(s,66,83+n*11,guest_thoughts[rows[n].thought],24,14);
+  labelnum(s,217,83+n*11,"",rows[n].count,4);ui_text(s,247,83+n*11,">",5);
+ }
+ if(!rows[0].count){
+  if(p->scenario==SEASIDE&&!p->ticks)button(s,63,83,194,17,"INSPECT WORN COASTER >",0,0);
+  else ui_text(s,64,84,"NO GUEST COMPLAINTS",18);
+ }
+ if(p->scenario)button(s,64,106,130,19,p->research>=2?"ALL RIDES READY":p->research_days?"IN RESEARCH":"RESEARCH 1200",0,p->research_days||p->research>=2);
+ button(s,203,106,54,19,p->scenario&&!p->ticks?"START":"CLOSE",0,0);
+}
 static void inspect_draw(Park *p,const struct surf *s){
  const Attraction *a=p->selected>=0?&p->items[p->selected]:0;
  int t=p->tool==BUILD?p->buy_type:a?a->type:0;
+ if(p->guest_selected>=0){
+  const Guest *g=&p->guests[p->guest_selected];
+  panel(s,208,17,109,112);
+  labelnum(s,214,23,"GUEST ",p->guest_selected+1,5);
+  labelnum(s,214,36,"WALLET ",g->wallet,4);labelnum(s,214,48,"MOOD ",g->mood,5);
+  labelnum(s,214,60,"HUNGER ",g->hunger,4);labelnum(s,214,72,"THIRST ",g->thirst,4);
+  labelnum(s,214,84,"TOILET ",g->toilet,4);
+  brief(s,214,99,guest_thoughts[g->thought],16,18);brief(s,214,110,guest_thoughts[g->thought]+imin(str_len(guest_thoughts[g->thought]),16),16,18);
+  return;
+ }
  panel(s,208,17,109,112);brief(s,213,23,catalogue[t].name,16,5);
  if(p->tool==BUILD){
   labelnum(s,214,36,"COST ",catalogue[t].cost,4);
@@ -74,10 +177,20 @@ static void inspect_draw(Park *p,const struct surf *s){
  }else if(a){
   labelnum(s,214,35,"PRICE ",a->price,4);button(s,274,32,17,12,"-",0,0);button(s,295,32,17,12,"+",0,0);
   button(s,213,48,59,12,a->open?"OPEN":"CLOSED",a->open,0);button(s,277,48,35,12,"SELL",0,0);
-  labelnum(s,214,66,"COLOUR ",a->colour+1,4);button(s,295,63,17,12,"+",0,0);
-  labelnum(s,214,81,"SPEED ",a->speed,4);button(s,295,78,17,12,"+",0,0);
-  labelnum(s,214,94,"REPAIR ",a->condition,4);
-  labelnum(s,214,105,"VISITS ",a->visitors,4);
+  if(catalogue[t].group==RIDES){
+   labelnum(s,214,66,"SPEED ",a->speed,4);button(s,295,63,17,12,"+",0,0);
+   labelnum(s,214,81,"WEAR ",100-a->condition,4);
+   button(s,270,78,42,12,a->repair?"WAIT":"FIX",0,!p->mechanics);
+   labelnum(s,214,94,"QUEUE ",a->queue_length,4);
+   labelnum(s,214,105,"VISITS ",a->visitors,4);
+  }else{
+   labelnum(s,214,66,"STOCK ",a->stock,4);
+   labelnum(s,214,79,"ORDER ",a->stock_order,4);
+   if(t!=TOILETS){button(s,274,76,17,12,"-",0,0);button(s,295,76,17,12,"+",0,0);}
+   labelnum(s,214,94,"SALES ",a->last_sales,4);
+   labelnum(s,214,105,"NET ",a->last_net,4);
+  }
+  if(catalogue[t].group==STANDS&&t!=TOILETS&&!a->stock){ui_text(s,214,118,"SOLD OUT",14);return;}
   ui_text(s,214,118,!a->complete?"PLACE GATES":!a->connected?"NO PATH LINK":a->condition<=10?"BROKEN DOWN":"PATHS CONNECTED",a->connected?18:14);
  }
 }
@@ -86,16 +199,26 @@ void ui_draw(Park *p,const struct surf *s,const Input *in){
  ui_rect(s,0,0,320,14,1);labelnum(s,4,4,"CASH ",p->cash,p->cash<0?14:5);
  labelnum(s,125,4,"GUESTS ",park_active(p),4);labelnum(s,220,4,"DAY ",p->day,4);
  if(p->paused)ui_text(s,274,4,"PAUSED",14);
+ if(p->minimap&&p->started)draw_map(p,s);
  if(inspector(p)&&p->started)inspect_draw(p,s);
+ if(p->report&&p->started)draw_report(p,s);
  ui_rect(s,0,137,320,15,1);
- brief(s,4,138,p->message,52,4);if(str_len(p->message)>52)brief(s,4,145,p->message+52,52,23);
+ {
+  int length=str_len(p->message),split=imin(length,52);
+  if(length>52){
+   while(split>0&&p->message[split]!=' ')split--;
+   if(!split)split=52;
+  }
+  brief(s,4,138,p->message,split,4);
+  if(split<length)brief(s,4,145,p->message+split+(p->message[split]==' '),52,23);
+ }
  panel(s,0,152,320,34);
  if(p->category==RIDES||p->category==STANDS){
   int list[ITEM_COUNT],n=0;
   for(i=0;i<ITEM_COUNT;i++)if(catalogue[i].group==p->category)list[n++]=i;
   if(p->page*3>=n)p->page=0;
   button(s,1,155,12,27,"<",0,0);button(s,307,155,12,27,">",0,0);
-  for(i=0;i<3&&p->page*3+i<n;i++){int t=list[p->page*3+i],x=16+i*97,disabled=p->cash<catalogue[t].cost;
+  for(i=0;i<3&&p->page*3+i<n;i++){int t=list[p->page*3+i],x=16+i*97,disabled=p->cash<catalogue[t].cost||!park_unlocked(p,t);
    ui_rect(s,x,155,94,27,p->buy_type==t?28:2);ui_frame(s,x,155,94,27,disabled?22:3);
    brief(s,x+3,158,catalogue[t].name,15,disabled?22:4);
    labelnum(s,x+3,170,"",catalogue[t].cost,disabled?22:5);
@@ -105,13 +228,16 @@ void ui_draw(Park *p,const struct surf *s,const Input *in){
   button(s,4,155,152,27,"SECURITY +",0,p->cash<500);button(s,163,155,152,27,"MECHANIC +",0,p->cash<500);
   labelnum(s,9,175,"HIRED ",p->security,5);labelnum(s,168,175,"HIRED ",p->mechanics,5);
  }else if(p->category==LANDSCAPE){
-  button(s,4,155,101,27,"PATH 20",p->tool==PATH,0);button(s,109,155,101,27,"TREE 50",p->tool==TREE,0);
-  button(s,214,155,101,27,"DEMOLISH",p->tool==ERASE,0);
+  button(s,4,155,75,27,"PATH 20",p->tool==PATH,0);button(s,82,155,75,27,"QUEUE 20",p->tool==QUEUE,0);
+  button(s,161,155,75,27,"TREE 50",p->tool==TREE,0);button(s,240,155,75,27,"DEMOLISH",p->tool==ERASE,0);
  }else{
   labelnum(s,7,157,"ENTRY ",p->ticket,5);button(s,73,155,18,13,"-",0,0);button(s,94,155,18,13,"+",0,0);
   button(s,118,155,69,13,p->park_open?"PARK OPEN":"CLOSED",p->park_open,0);
   button(s,193,155,57,13,p->paused?"RESUME":"PAUSE",p->paused,0);button(s,256,155,59,13,"NEW PARK",0,0);
-  labelnum(s,7,175,"INCOME ",p->earned,4);button(s,143,171,70,12,p->view_2d?"VIEW 2D":"VIEW 3D",p->view_2d,0);button(s,217,171,98,12,fair_modes[fair_detail].name,0,0);
+  button(s,4,171,51,12,"REPORT",0,0);button(s,57,171,36,12,"MAP",p->minimap,0);
+  button(s,95,171,39,12,"SAVE",0,0);button(s,136,171,39,12,"LOAD",0,0);
+  button(s,177,171,41,12,"VIEW",p->view_2d,0);button(s,220,171,53,12,"DETAIL",0,0);
+  button(s,275,171,40,12,"QUIT",0,0);
  }
  button(s,0,186,56,14,"RIDES",p->category==RIDES,0);button(s,56,186,56,14,"STANDS",p->category==STANDS,0);
  button(s,112,186,56,14,"STAFF",p->category==STAFF,0);button(s,168,186,56,14,"PATHS",p->category==LANDSCAPE,0);
@@ -122,7 +248,7 @@ void ui_draw(Park *p,const struct surf *s,const Input *in){
   ui_text(s,35,76,"CHOOSE YOUR STARTING DIFFICULTY",4);
   button(s,26,94,84,30,"EASY",0,0);button(s,118,94,84,30,"MEDIUM",0,0);button(s,210,94,84,30,"HARD",0,0);
   ui_text(s,44,114,"500,000",5);ui_text(s,136,114,"250,000",5);ui_text(s,228,114,"100,000",5);
-  button(s,62,135,196,22,"PLAY SHOWCASE PARK",0,0);ui_text(s,74,162,"AN AMI3D PROTOTYPE",23);
+  button(s,62,135,196,19,"PLAY SHOWCASE PARK",0,0);button(s,36,156,120,14,"SEASIDE",0,0);button(s,164,156,120,14,"TOWN SQUARE",0,0);
  }
  if(p->show_help){
   panel(s,10,18,300,162);ui_text(s,82,27,"FAIRGROUND HANDBOOK",5);
@@ -156,22 +282,63 @@ static void inspect_click(Park *p,int x,int y){
   if(hit(x,y,295,32,17,12)&&a->price<100)a->price++;
   if(hit(x,y,213,48,59,12))a->open=!a->open;
   if(hit(x,y,277,48,35,12))park_remove(p,a->x,a->y);
-  if(hit(x,y,295,63,17,12))a->colour=(a->colour+1)%6;
-  if(hit(x,y,295,78,17,12))a->speed=a->speed%3+1;
+  if(catalogue[a->type].group==RIDES){
+   if(hit(x,y,295,63,17,12))a->speed=a->speed%3+1;
+   if(hit(x,y,270,78,42,12)){
+    if(p->mechanics)a->repair=1;
+    else park_message(p,"Hire a mechanic before requesting a repair.");
+   }
+  }else if(a->type!=TOILETS){
+   if(hit(x,y,274,76,17,12)&&a->stock_order>=8)a->stock_order-=8;
+   if(hit(x,y,295,76,17,12)&&a->stock_order<=88)a->stock_order+=8;
+  }
  }
 }
 void game_input(Park *p,const Input *in){
- int x,y;if(in->key==KEY_VIEW){cycle_view(p);return;}
+ int x,y,prev_x=p->hover_x,prev_y=p->hover_y;
+ if(in->key==KEY_LOAD){p->save_action=2;return;}
+ if(in->key==KEY_SAVE&&p->started){p->save_action=1;return;}
+ if(in->key==KEY_MAP&&p->started){p->minimap=!p->minimap;return;}
+ if(in->key==KEY_REPORT&&p->started&&p->report!=REPORT_RESULTS){
+  p->report=p->report?REPORT_CLOSED:REPORT_PARK;return;
+ }
+ if(p->report&&p->started){
+  if(p->report==REPORT_RESULTS){
+   if(in->left&&hit(in->mx,in->my,63,106,66,19)){int view=p->view_2d;park_scenario(p,p->scenario);p->view_2d=view;}
+   else if(in->key==KEY_ESC||(in->left&&hit(in->mx,in->my,137,106,120,19)))p->report=REPORT_CLOSED;
+   return;
+  }
+  if(in->key==KEY_PAUSE)p->paused=!p->paused;
+  if(in->key==KEY_ESC||(in->left&&hit(in->mx,in->my,203,106,54,19)))p->report=REPORT_CLOSED;
+  else if(in->left&&hit(in->mx,in->my,64,106,130,19)&&park_research(p))park_message(p,"Research funded. Check back tomorrow.");
+  else if(in->left&&hit(in->mx,in->my,63,82,194,22)){
+   ComplaintRow rows[2];int n=(in->my-82)/11;
+   complaint_rows(p,rows);
+   if(rows[n].count)focus_complaint(p,rows[n].guest,p->guests[rows[n].guest].complaint_item-1);
+   else if(p->scenario==SEASIDE&&!p->ticks){
+    p->paused=1;
+    focus_complaint(p,-1,0);
+    park_message(p,"Coaster wear is high. Hire a mechanic. Space starts the clock.");
+   }
+  }
+  return;
+ }
+ if(in->key==KEY_VIEW){cycle_view(p);return;}
  if(in->key==KEY_DETAIL){cycle_detail(p);return;}
  if(in->key==KEY_HELP){p->show_help=!p->show_help;return;}
  if(p->show_help){if(in->left||in->key==KEY_ESC)p->show_help=0;return;}
  if(!p->started){
   if(in->left&&in->my>=94&&in->my<125&&in->mx>=26&&in->mx<294){
    int d=in->mx<114?0:in->mx<206?1:2,view=p->view_2d;park_init(p,d);p->view_2d=view;p->started=1;
-  }else if(in->left&&hit(in->mx,in->my,62,135,196,22)){int view=p->view_2d;park_demo(p);p->view_2d=view;}
+  }else if(in->left&&hit(in->mx,in->my,36,156,248,14)){int view=p->view_2d;park_scenario(p,in->mx<160?SEASIDE:TOWN_SQUARE);p->view_2d=view;}
+  else if(in->left&&hit(in->mx,in->my,62,135,196,19)){int view=p->view_2d;park_demo(p);p->view_2d=view;}
   return;
  }
- if(in->right||in->key==KEY_ESC)park_cancel(p);
+ if(in->right||in->key==KEY_ESC){park_cancel(p);p->guest_selected=-1;}
+ if(in->left&&p->minimap&&hit(in->mx,in->my,7,31,64,54)){
+  p->camera_x=(70-in->mx)*64+32;p->camera_y=(in->my-31)*MAP*64/54;
+  return;
+ }
  if(in->key==KEY_ROTATE)p->rotation=(p->rotation+1)&3;
  if(in->key==KEY_BACKROTATE)p->rotation=(p->rotation+3)&3;
  {int side=(in->key==KEY_RIGHT)-(in->key==KEY_LEFT),forward=(in->key==KEY_UP)-(in->key==KEY_DOWN);
@@ -190,15 +357,21 @@ void game_input(Park *p,const Input *in){
  p->hover_x=p->hover_y=-1;
  if(!(inspector(p)&&hit(in->mx,in->my,208,17,109,112))&&scene_pick(p,in->mx,in->my,&x,&y)){
   p->hover_x=x;p->hover_y=y;
-  if(in->left||(in->held&&(p->tool==PATH||p->tool==TREE))){
+  if(in->left||(in->held&&(p->tool==PATH||p->tool==TREE||p->tool==QUEUE))){
    if(p->tool==SELECT&&y>=GATE_Y-1&&x>=GATE_X-2&&x<=GATE_X+2){p->category=PARK_MENU;p->selected=-1;}
-   else park_place(p,x,y);
+   else{
+    p->guest_selected=p->tool==SELECT?guest_at(p,in->mx,in->my):-1;
+    if(p->guest_selected>=0)p->selected=-1;
+    else if(!in->left&&prev_x>=0&&prev_y>=0&&(p->tool==PATH||p->tool==QUEUE))
+     park_path_stroke(p,prev_x,prev_y,x,y,p->tool==QUEUE);
+    else park_place(p,x,y);
+   }
   }
  }
  if(!in->left)return;x=in->mx;y=in->my;
- if(inspector(p)&&hit(x,y,208,17,109,112)){inspect_click(p,x,y);return;}
+ if(inspector(p)&&hit(x,y,208,17,109,112)){if(p->guest_selected<0)inspect_click(p,x,y);return;}
  if(y>=186){int c=x/56;if(c>=5){p->show_help=1;return;}
-  p->category=c;p->page=0;return;
+  p->category=c;p->page=0;p->guest_selected=-1;return;
  }
  if(y<152)return;
  if(p->category==RIDES||p->category==STANDS){int list[ITEM_COUNT],n=0,i;
@@ -207,11 +380,16 @@ void game_input(Park *p,const Input *in){
   if(x>=307){p->page=(p->page+1)%((n+2)/3);return;}
   i=p->page*3+(x-16)/97;if(x>=16&&i<n)park_choose(p,list[i]);
  }else if(p->category==STAFF){park_hire(p,x>=160);}
- else if(p->category==LANDSCAPE){park_cancel(p);p->selected=-1;p->tool=x<107?PATH:x<212?TREE:ERASE;
-  park_message(p,p->tool==PATH?"Drag paths to connect rides and stands to the gate.":p->tool==TREE?"Plant trees for 50 each.":"Click to sell a ride or remove a path/tree.");
+ else if(p->category==LANDSCAPE){park_cancel(p);p->selected=-1;p->tool=x<80?PATH:x<158?QUEUE:x<238?TREE:ERASE;
+  park_message(p,p->tool==PATH?"Drag paths to connect rides and stands to the gate.":p->tool==QUEUE?"Lay blue queue tiles from a ride entrance.":p->tool==TREE?"Plant trees for 50 each.":"Click to sell a ride or remove a path/tree.");
  }else{
-  if(hit(x,y,143,171,70,12))cycle_view(p);
-  if(hit(x,y,217,171,98,12))cycle_detail(p);
+  if(hit(x,y,4,171,51,12))p->report=1;
+  if(hit(x,y,57,171,36,12))p->minimap=!p->minimap;
+  if(hit(x,y,95,171,39,12))p->save_action=1;
+  if(hit(x,y,136,171,39,12))p->save_action=2;
+  if(hit(x,y,177,171,41,12))cycle_view(p);
+  if(hit(x,y,220,171,53,12))cycle_detail(p);
+  if(hit(x,y,275,171,40,12))p->save_action=3;
   if(hit(x,y,73,155,18,13)&&p->ticket)p->ticket--;
   if(hit(x,y,94,155,18,13)&&p->ticket<100)p->ticket++;
   if(hit(x,y,118,155,69,13))p->park_open=!p->park_open;
