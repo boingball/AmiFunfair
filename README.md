@@ -54,13 +54,20 @@ days. Finish with positive operating profit, 24 arrivals and happiness of
 at least 65. Dismiss the opening report to start the clock. Space pauses
 simulation while you plan or build. Research costs 1,200 and unlocks a set of
 rides the following day. Sandbox difficulty buttons and Showcase are still
-available from the title screen.
+available from the title screen. At the end of the second day, the results
+show each goal and give you the choice to retry or keep playing.
+The Seaside briefing can also jump to the worn coaster while time stays
+paused. Press Space when you are ready.
 
 - **I** opens the park report with operating results and common guest
   complaints. Click a person in 2D with the selection tool to inspect their
-  needs, budget and mood.
+  needs, budget and mood. Click a complaint in the report to jump to the
+  affected attraction or guest. In 2D, a yellow exclamation mark means high
+  wear, a red exclamation mark means a breakdown, two lines mean a full
+  queue, and a red box means a shop has sold out.
 - Under **Paths**, paint blue queue tiles from a ride entrance in a straight
-  line. The entrance holds four waiting guests. Connected queue tiles add
+  line. Dragging the path or queue brush fills skipped tiles and updates
+  routes once per stroke segment. The entrance holds four waiting guests. Connected queue tiles add
   three places each, up to four tiles per direction.
 - The ride panel shows queue length and wear. Hire a mechanic under **Staff**
   and use **Fix** on a ride to request a repair. Higher speeds clear riders

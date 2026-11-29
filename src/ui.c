@@ -81,15 +81,56 @@ static void draw_map(const Park *p,const struct surf *s){
  for(int i=0;i<MAX_ITEMS;i++)if(p->items[i].used){
   const Attraction *a=&p->items[i];int w,h;
   park_dimensions(a->type,a->rotation,&w,&h);
-  ui_rect(s,71-a->x-w,31+a->y*54/MAP,w,imax(1,h*54/MAP),a->condition<=10?14:13);
+  ui_rect(s,71-a->x-w,31+a->y*54/MAP,w,imax(1,h*54/MAP),park_status(p,a)==STATUS_OK?13:14);
  }
  ui_frame(s,iclamp(70-p->camera_x/64-3,7,64),iclamp(31+p->camera_y*54/(MAP*64)-3,31,78),7,7,5);
 }
+typedef struct { int thought,count,guest; } ComplaintRow;
+static void complaint_rows(const Park *p,ComplaintRow rows[2]){
+ int count[THOUGHT_COUNT]={0},guest[THOUGHT_COUNT]={0};
+ for(int i=0;i<MAX_GUESTS;i++)if(p->guests[i].used&&p->guests[i].thought!=HAPPY){
+  const Guest *g=&p->guests[i];
+  if(!count[g->thought]||(!p->guests[guest[g->thought]].complaint_item&&g->complaint_item))
+   guest[g->thought]=i;
+  count[g->thought]++;
+ }
+ for(int n=0;n<2;n++){
+  int best=HAPPY;
+  for(int i=1;i<THOUGHT_COUNT;i++)if(count[i]>count[best])best=i;
+  rows[n]=(ComplaintRow){best,count[best],guest[best]};
+  count[best]=0;
+ }
+}
+static void focus_complaint(Park *p,int guest,int item){
+ park_cancel(p);
+ p->selected=p->guest_selected=-1;
+ if(item>=0&&item<MAX_ITEMS&&p->items[item].used){
+  const Attraction *a=&p->items[item];int w,h;
+  park_dimensions(a->type,a->rotation,&w,&h);
+  p->camera_x=a->x*64+w*32;p->camera_y=a->y*64+h*32;p->selected=item;
+  park_message(p,guest>=0?guest_thoughts[p->guests[guest].thought]:"Coaster wear is high. Hire a mechanic or close it.");
+ }else if(guest>=0){
+  const Guest *g=&p->guests[guest];
+  p->camera_x=g->x*64+32;p->camera_y=g->y*64+32;p->guest_selected=guest;
+  park_message(p,guest_thoughts[g->thought]);
+ }
+ p->view_2d=1;p->report=REPORT_CLOSED;
+}
+static void draw_results(const Park *p,const struct surf *s){
+ int profit=p->weekend_net>0,attendance=p->arrivals>=24,mood=p->rating>=65;
+ panel(s,54,17,212,115);
+ ui_text(s,63,24,p->result==1?"WEEKEND GOAL MET":"WEEKEND GOAL MISSED",p->result==1?5:14);
+ labelnum(s,63,42,"NET  > 0     ",p->weekend_net,profit?18:14);
+ labelnum(s,63,55,"VISITS >= 24 ",p->arrivals,attendance?18:14);
+ labelnum(s,63,68,"MOOD >= 65   ",p->rating,mood?18:14);
+ ui_text(s,63,86,!profit?"CHECK PRICES AND DAILY COSTS":!attendance?"ADD OPEN, CONNECTED RIDES":
+         !mood?"CHECK GUESTS AND FACILITIES":"ALL THREE TARGETS REACHED",4);
+ button(s,63,106,66,19,"RETRY",0,0);button(s,137,106,120,19,"KEEP PLAYING",0,0);
+}
 static void draw_report(const Park *p,const struct surf *s){
- int count[THOUGHT_COUNT]={0},first=HAPPY,second=HAPPY;
- for(int i=0;i<MAX_GUESTS;i++)if(p->guests[i].used)count[p->guests[i].thought]++;
- for(int i=1;i<THOUGHT_COUNT;i++)if(count[i]>count[first]||!first){first=i;}
- for(int i=1;i<THOUGHT_COUNT;i++)if(i!=first&&(!second||count[i]>count[second]))second=i;
+ ComplaintRow rows[2];
+ if(p->report==REPORT_RESULTS){draw_results(p,s);return;}
+ complaint_rows(p,rows);
  panel(s,57,17,207,115);
  ui_text(s,64,22,p->scenario==SEASIDE?"SEASIDE WEEKEND":p->scenario==TOWN_SQUARE?"TOWN SQUARE":"PARK REPORT",5);
  labelnum(s,64,33,"TODAY NET ",p->daily_net,4);
@@ -100,11 +141,17 @@ static void draw_report(const Park *p,const struct surf *s){
   labelnum(s,64,63,"WEEKEND NET ",p->weekend_net,4);
   ui_text(s,64,73,p->result==1?"WEEKEND GOAL MET":p->result==2?"WEEKEND GOAL MISSED":"PROFIT / 24 VISITS / 65 HAPPY",p->result==2?14:5);
  }else ui_text(s,64,73,"MOST COMMON GUEST THOUGHTS",5);
- if(count[first])brief(s,64,84,guest_thoughts[first],28,14);
- else ui_text(s,64,84,"NO GUEST COMPLAINTS",18);
- if(count[second])brief(s,64,94,guest_thoughts[second],28,14);
+ for(int n=0;n<2;n++)if(rows[n].count){
+  ui_rect(s,63,82+n*11,194,10,2);
+  brief(s,66,83+n*11,guest_thoughts[rows[n].thought],24,14);
+  labelnum(s,217,83+n*11,"",rows[n].count,4);ui_text(s,247,83+n*11,">",5);
+ }
+ if(!rows[0].count){
+  if(p->scenario==SEASIDE&&!p->ticks)button(s,63,83,194,17,"INSPECT WORN COASTER >",0,0);
+  else ui_text(s,64,84,"NO GUEST COMPLAINTS",18);
+ }
  if(p->scenario)button(s,64,106,130,19,p->research>=2?"ALL RIDES READY":p->research_days?"IN RESEARCH":"RESEARCH 1200",0,p->research_days||p->research>=2);
- button(s,203,106,54,19,"CLOSE",0,0);
+ button(s,203,106,54,19,p->scenario&&!p->ticks?"START":"CLOSE",0,0);
 }
 static void inspect_draw(Park *p,const struct surf *s){
  const Attraction *a=p->selected>=0?&p->items[p->selected]:0;
@@ -240,15 +287,32 @@ static void inspect_click(Park *p,int x,int y){
  }
 }
 void game_input(Park *p,const Input *in){
- int x,y;
+ int x,y,prev_x=p->hover_x,prev_y=p->hover_y;
  if(in->key==KEY_LOAD){p->save_action=2;return;}
  if(in->key==KEY_SAVE&&p->started){p->save_action=1;return;}
  if(in->key==KEY_MAP&&p->started){p->minimap=!p->minimap;return;}
- if(in->key==KEY_REPORT&&p->started){p->report=!p->report;return;}
+ if(in->key==KEY_REPORT&&p->started&&p->report!=REPORT_RESULTS){
+  p->report=p->report?REPORT_CLOSED:REPORT_PARK;return;
+ }
  if(p->report&&p->started){
+  if(p->report==REPORT_RESULTS){
+   if(in->left&&hit(in->mx,in->my,63,106,66,19)){int view=p->view_2d;park_scenario(p,p->scenario);p->view_2d=view;}
+   else if(in->key==KEY_ESC||(in->left&&hit(in->mx,in->my,137,106,120,19)))p->report=REPORT_CLOSED;
+   return;
+  }
   if(in->key==KEY_PAUSE)p->paused=!p->paused;
-  if(in->key==KEY_ESC||(in->left&&hit(in->mx,in->my,203,106,54,19)))p->report=0;
+  if(in->key==KEY_ESC||(in->left&&hit(in->mx,in->my,203,106,54,19)))p->report=REPORT_CLOSED;
   else if(in->left&&hit(in->mx,in->my,64,106,130,19)&&park_research(p))park_message(p,"Research funded. Check back tomorrow.");
+  else if(in->left&&hit(in->mx,in->my,63,82,194,22)){
+   ComplaintRow rows[2];int n=(in->my-82)/11;
+   complaint_rows(p,rows);
+   if(rows[n].count)focus_complaint(p,rows[n].guest,p->guests[rows[n].guest].complaint_item-1);
+   else if(p->scenario==SEASIDE&&!p->ticks){
+    p->paused=1;
+    focus_complaint(p,-1,0);
+    park_message(p,"Coaster wear is high. Hire a mechanic. Space starts the clock.");
+   }
+  }
   return;
  }
  if(in->key==KEY_VIEW){cycle_view(p);return;}
@@ -289,7 +353,10 @@ void game_input(Park *p,const Input *in){
    if(p->tool==SELECT&&y>=GATE_Y-1&&x>=GATE_X-2&&x<=GATE_X+2){p->category=PARK_MENU;p->selected=-1;}
    else{
     p->guest_selected=p->tool==SELECT?guest_at(p,in->mx,in->my):-1;
-    if(p->guest_selected>=0)p->selected=-1;else park_place(p,x,y);
+    if(p->guest_selected>=0)p->selected=-1;
+    else if(!in->left&&prev_x>=0&&prev_y>=0&&(p->tool==PATH||p->tool==QUEUE))
+     park_path_stroke(p,prev_x,prev_y,x,y,p->tool==QUEUE);
+    else park_place(p,x,y);
    }
   }
  }

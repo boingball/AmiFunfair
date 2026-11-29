@@ -168,7 +168,23 @@ void topdown_draw(Park *p,const struct surf *s){
     static const int dx[8]={-1,0,1,1,1,0,-1,-1},dy[8]={-1,-1,-1,0,1,1,1,0};
     int phase=(int)(p->ticks*a->speed/4)&7;
     rect(s,sx+iw/2+dx[phase]*(iw/2-2)-1,sy+ih/2+dy[phase]*(ih/2-2)-1,2,2,5);
-   }scene_counts.items++;
+   }
+   {
+    int status=park_status(p,a);
+    if(status!=STATUS_OK){
+     int bx=iclamp(sx+2,0,SCREEN_W-7),by=iclamp(sy+2,VIEW_TOP,VIEW_BOTTOM-7);
+     int colour=status==STATUS_BROKEN||status==STATUS_SOLD_OUT?14:5;
+     rect(s,bx,by,7,7,1);
+     if(status==STATUS_QUEUE_FULL){
+      rect(s,bx+2,by+2,3,1,colour);rect(s,bx+2,by+4,3,1,colour);
+     }else if(status==STATUS_SOLD_OUT){
+      frame(s,bx+1,by+2,5,4,colour);
+     }else{
+      rect(s,bx+3,by+1,1,3,colour);rect(s,bx+3,by+5,1,1,colour);
+     }
+    }
+   }
+   scene_counts.items++;
   }
   if(a->ex>=0)tile_rect(&v,s,a->ex,a->ey,1,1,18,1);
   if(a->xx>=0)tile_rect(&v,s,a->xx,a->xy,1,1,14,1);

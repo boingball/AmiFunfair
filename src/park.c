@@ -73,8 +73,9 @@ void park_cancel(Park *p){
  if(p->pending>=0){Attraction *a=&p->items[p->pending];
   p->cash+=catalogue[a->type].cost;p->spent-=catalogue[a->type].cost;
   memset(a,0,sizeof(*a));if(p->selected==p->pending)p->selected=-1;
+  park_connect(p);
  }
- p->pending=-1;p->tool=SELECT;p->buy_type=-1;park_connect(p);
+ p->pending=-1;p->tool=SELECT;p->buy_type=-1;
  park_message(p,"Select an attraction, or choose a build tool.");
 }
 int park_choose(Park *p,int t){
@@ -121,16 +122,37 @@ int park_place(Park *p,int x,int y){
  if(p->tool==ERASE)return park_remove(p,x,y);
  p->selected=park_at(p,x,y);return p->selected>=0;
 }
-int park_path(Park *p,int x,int y){
- if(!park_land(p,x,y)||body_at(p,x,y)>=0||p->trees[y][x]){park_message(p,"Path tile blocked.");return 0;}
- if(p->paths[y][x])return 1;
+static int paint_path(Park *p,int x,int y,int queue,int *changed){
+ if(!park_land(p,x,y)||body_at(p,x,y)>=0||p->trees[y][x]||(queue&&x==GATE_X&&y==GATE_Y)){
+  park_message(p,"Path tile blocked.");return 0;
+ }
+ if(p->paths[y][x]){
+  if(queue)p->paths[y][x]=2;
+  return 1;
+ }
  if(p->cash<20){park_message(p,"A path costs 20.");return 0;}
- p->paths[y][x]=1;p->cash-=20;p->spent+=20;park_connect(p);return 1;
+ p->paths[y][x]=(uint8_t)(queue?2:1);p->cash-=20;p->spent+=20;*changed=1;
+ return 1;
+}
+int park_path(Park *p,int x,int y){
+ int changed=0,ok=paint_path(p,x,y,0,&changed);
+ if(changed)park_connect(p);
+ return ok;
 }
 int park_queue(Park *p,int x,int y){
- if(!inside(x,y)||(x==GATE_X&&y==GATE_Y)||!park_path(p,x,y))return 0;
- p->paths[y][x]=2;
- return 1;
+ int changed=0,ok=paint_path(p,x,y,1,&changed);
+ if(changed)park_connect(p);
+ return ok;
+}
+void park_path_stroke(Park *p,int x,int y,int end_x,int end_y,int queue){
+ int changed=0,dx=abs_i(end_x-x),dy=abs_i(end_y-y),error=dx-dy;
+ int sx=x<end_x?1:-1,sy=y<end_y?1:-1;
+ /* Walk a four-connected line so a quick diagonal drag still connects. */
+ while(paint_path(p,x,y,queue,&changed)&&(x!=end_x||y!=end_y)){
+  if(x!=end_x&&(y==end_y||error>=0)){x+=sx;error-=dy;}
+  else{y+=sy;error+=dx;}
+ }
+ if(changed)park_connect(p);
 }
 int park_unlocked(const Park *p,int type){
  int tier=type==CORKSCREW?2:type==WOODEN||type==MOUSE||type==RAILWAY||type==TWISTER?1:0;
@@ -150,8 +172,10 @@ int park_remove(Park *p,int x,int y){
  id=park_at(p,x,y);if(id>=0){
   if(p->pending>=0)return 0;
   p->cash+=catalogue[p->items[id].type].cost/2;p->items[id].used=0;p->selected=-1;
-  for(int i=0;i<MAX_GUESTS;i++)if(p->guests[i].used&&p->guests[i].target==id){
-   p->guests[i].target=-1;p->guests[i].wait=p->guests[i].riding=0;
+  for(int i=0;i<MAX_GUESTS;i++)if(p->guests[i].used){
+   Guest *g=&p->guests[i];
+   if(g->target==id){g->target=-1;g->wait=g->riding=0;}
+   if(g->complaint_item==id+1)g->complaint_item=0;
   }
   park_message(p,"Attraction sold for half its purchase price.");
  }else if(p->trees[y][x])p->trees[y][x]=0;else p->paths[y][x]=0;
@@ -220,7 +244,8 @@ static int desired(const Guest *g,const Attraction *a){
  if(shop(a))return g->hunger>=20?60+g->hunger:0;
  return 10+catalogue[a->type].appeal/6-a->queue_length;
 }
-static void complaint(Guest *g,int thought){
+static void complaint(Guest *g,int thought,int item){
+ g->complaint_item=(uint8_t)(item+1);
  g->thought=(uint8_t)thought;g->mood=(uint8_t)(g->mood>8?g->mood-8:0);
 }
 static void tally_rating(Park *p){
@@ -244,11 +269,12 @@ static void next_day(Park *p){
  }
  cost+=(park_active(p)*(3+p->difficulty*2))/(1+p->security*3);
  p->cash-=cost;p->spent+=cost;p->last_net=p->daily_net-cost;p->daily_net=0;
- p->weekend_net+=p->last_net;p->day++;
+ if(p->day<3)p->weekend_net+=p->last_net;
+ p->day++;
  tally_rating(p);
  if(p->scenario&&!p->result&&p->day==3){
   p->result=p->weekend_net>0&&p->rating>=65&&p->arrivals>=24?1:2;
-  p->report=1;
+  p->report=REPORT_RESULTS;
  }
  if(p->research_days&&!--p->research_days){p->research++;park_message(p,"Research complete. New rides are available.");}
  else park_message(p,"New day. Yesterday's results are in the park report.");
@@ -256,7 +282,7 @@ static void next_day(Park *p){
 static void serve(Park *p,Guest *g,Attraction *a){
  int is_ride=catalogue[a->type].group==RIDES;
  int ride_speed=a->speed?a->speed:1;
- g->wallet-=a->price;g->wait=0;g->thought=HAPPY;
+ g->wallet-=a->price;g->wait=0;g->thought=HAPPY;g->complaint_item=0;
  g->mood=(uint8_t)(g->mood>91?100:g->mood+9);
  a->visitors++;a->daily_sales++;a->income+=a->price;a->daily_net+=a->price;
  p->cash+=a->price;p->earned+=a->price;p->daily_net+=a->price;
@@ -284,6 +310,15 @@ static int queue_tiles(const Park *p,const Attraction *a,int index,int *wx,int *
  }
  return slots;
 }
+int park_status(const Park *p,const Attraction *a){
+ if(!a->complete||!a->open||!a->connected)return STATUS_OK;
+ if(catalogue[a->type].group==RIDES){
+  if(a->condition<=10)return STATUS_BROKEN;
+  if(a->queue_length>=queue_tiles(p,a,-1,0,0))return STATUS_QUEUE_FULL;
+  if(a->condition<=25)return STATUS_WORN;
+ }else if(shop(a)&&!a->stock)return STATUS_SOLD_OUT;
+ return STATUS_OK;
+}
 void park_queue_position(const Park *p,const Attraction *a,int index,int *wx,int *wy){
  *wx=a->ex*64+32+(index%2?16:-16);
  *wy=a->ey*64+32+(index&2?16:-16);
@@ -294,9 +329,9 @@ void park_tick(Park *p){
  uint8_t seats[MAX_ITEMS]={0},next_guest[MAX_ITEMS],choices[MAX_ITEMS];
  int choice_count=0;
  int i,j,d,appeal=0;
- if(p->paused||!p->started)return;
+ if(p->paused||!p->started||p->report==REPORT_RESULTS)return;
  p->ticks++;
- if(p->ticks%DAY_TICKS==0)next_day(p);
+ if(p->ticks%DAY_TICKS==0){next_day(p);if(p->report==REPORT_RESULTS)return;}
  if(p->ticks%120==0)for(i=0;i<MAX_ITEMS;i++)if(p->items[i].used&&p->items[i].repair){
   Attraction *a=&p->items[i];
   if(p->mechanics&&p->cash>=25){
@@ -334,9 +369,9 @@ void park_tick(Park *p){
    if(g->hunger<100)g->hunger+=4;
    if(g->thirst<100)g->thirst+=5;
    if(g->toilet<100)g->toilet+=3;
-   if(g->toilet>=45)complaint(g,NEED_TOILET);
-   else if(g->thirst>=45)complaint(g,THIRSTY);
-   else if(g->hunger>=45)complaint(g,HUNGRY);
+   if(g->toilet>=45)complaint(g,NEED_TOILET,-1);
+   else if(g->thirst>=45)complaint(g,THIRSTY,-1);
+   else if(g->hunger>=45)complaint(g,HUNGRY,-1);
   }
   if(g->riding){g->riding--;if(!g->riding)g->target=-1;continue;}
   if(g->progress){g->progress--;if(!g->progress){g->x=g->nx;g->y=g->ny;}continue;}
@@ -348,12 +383,12 @@ void park_tick(Park *p){
    int thought=!available(a)?BROKEN_RIDE:a->price>g->wallet||a->price>catalogue[a->type].price+3?TOO_EXPENSIVE:
      shop(a)&&!a->stock?SOLD_OUT:g->wait>180?LONG_QUEUE:HAPPY;
    if(g->leaving||thought!=HAPPY){
-    if(!g->leaving)complaint(g,thought);
+    if(!g->leaving)complaint(g,thought,g->target);
     g->wait=0;g->target=-1;
    }
   }
   if(g->target<0&&!g->leaving){
-   int rejected=HAPPY,best=0;
+   int rejected=HAPPY,rejected_item=-1,best=0;
    if(choice_count){
     int start=(int)((random_p(p)>>16)%choice_count);
     for(j=0;j<choice_count;j++){
@@ -361,12 +396,12 @@ void park_tick(Park *p){
      if(index>=choice_count)index-=choice_count;
      k=choices[index];a=&p->items[k];score=desired(g,a);
      if(score<=best||!available(a))continue;
-     if(a->price>g->wallet||a->price>catalogue[a->type].price+3){rejected=TOO_EXPENSIVE;continue;}
-     if(shop(a)&&!a->stock){rejected=SOLD_OUT;continue;}
+     if(a->price>g->wallet||a->price>catalogue[a->type].price+3){rejected=TOO_EXPENSIVE;rejected_item=k;continue;}
+     if(shop(a)&&!a->stock){rejected=SOLD_OUT;rejected_item=k;continue;}
      best=score;g->target=(int8_t)k;
     }
    }
-   if(g->target<0){if(rejected!=HAPPY)complaint(g,rejected);g->leaving=1;}
+   if(g->target<0){if(rejected!=HAPPY)complaint(g,rejected,rejected_item);g->leaving=1;}
   }
   {int route=g->leaving?MAX_ITEMS:g->target;
    unsigned step=p->routes[route][g->y][g->x];
@@ -376,7 +411,7 @@ void park_tick(Park *p){
     if(seats[route]<catalogue[a->type].capacity&&(next_guest[route]==255||next_guest[route]==i)){
      serve(p,g,a);seats[route]++;
     }else if(!g->wait&&ride&&a->queue_length>=queue_tiles(p,a,-1,0,0)){
-     complaint(g,LONG_QUEUE);g->target=-1;g->leaving=1;
+     complaint(g,LONG_QUEUE,route);g->target=-1;g->leaving=1;
     }else{
      if(!g->wait)a->queue_length++;
      g->wait++;
@@ -424,11 +459,15 @@ void park_scenario(Park *p,int scenario){
  }else{
   park_demo(p);p->cash=18000;p->ticket=14;p->security=p->mechanics=0;
   p->items[0].condition=19;p->items[0].speed=2;
-  p->items[0].price=8;p->items[0].stock_order=0;
+  p->items[0].price=8;
+  /* Start closer to the boardwalk and lay the first stretch of the coaster queue. */
+  p->camera_x=(GATE_X-1)*64;p->camera_y=(GATE_Y-15)*64;
+  p->paths[(int)p->items[0].ey][(int)p->items[0].ex]=2;
+  park_queue(p,p->items[0].ex,p->items[0].ey+1);
  }
  p->scenario=(uint8_t)scenario;p->selected=-1;p->earned=p->spent=p->daily_net=0;
- p->report=1;
- park_message(p,"Weekend goal: profit, 24 guests, and 65 happiness.");
+ p->report=REPORT_PARK;
+ park_message(p,scenario==SEASIDE?"Seaside: the coaster is worn out. Check its marker or hire a mechanic.":"Town Square: space is tight. Leave room for paths and facilities.");
 }
 
 /* Versioned same-build save. Routes and connectivity are rebuilt from the map. */
@@ -471,6 +510,7 @@ int park_save_decode(Park *p,const uint8_t *data){
  memcpy(p,data+16,offsetof(Park,reachable));
  memcpy(p->items,data+16+offsetof(Park,reachable),sizeof(Park)-offsetof(Park,items));
  p->selected=p->guest_selected=-1;
+ for(int i=0;i<MAX_GUESTS;i++)p->guests[i].complaint_item=0;
  if(p->pending>=0&&p->pending<MAX_ITEMS&&p->items[p->pending].used)park_cancel(p);
  else{p->pending=-1;p->tool=SELECT;p->buy_type=-1;}
  p->category=PARK_MENU;p->page=p->show_help=p->save_action=0;

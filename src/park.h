@@ -17,6 +17,8 @@ enum { BOUNCY, GHOST, WOODEN, CORKSCREW, MOUSE, ICECREAM, CANDY, TOILETS,
        RAILWAY, SKI, TWISTER, WALTZER, ARCADE };
 enum { HAPPY, HUNGRY, THIRSTY, NEED_TOILET, LONG_QUEUE, TOO_EXPENSIVE, BROKEN_RIDE, SOLD_OUT, THOUGHT_COUNT };
 enum { FREE_PLAY, SEASIDE, TOWN_SQUARE };
+enum { REPORT_CLOSED, REPORT_PARK, REPORT_RESULTS };
+enum { STATUS_OK, STATUS_WORN, STATUS_BROKEN, STATUS_QUEUE_FULL, STATUS_SOLD_OUT };
 #define DAY_TICKS 1200
 typedef struct {
     const char *name;
@@ -39,6 +41,7 @@ typedef struct {
     uint8_t used,x,y,nx,ny,progress,colour,leaving;
     uint16_t age;
     int8_t target;
+    uint8_t complaint_item; /* One-based attraction ID, or zero for a guest need. */
     uint16_t riding,wait;
     uint8_t wallet,hunger,thirst,toilet,mood,thought;
 } Guest;
@@ -83,6 +86,8 @@ void park_scenario(Park *p,int scenario);
 int park_unlocked(const Park *p,int type);
 int park_research(Park *p);
 int park_queue(Park *p,int x,int y);
+void park_path_stroke(Park *p,int x,int y,int end_x,int end_y,int queue);
+int park_status(const Park *p,const Attraction *a);
 int park_land(const Park *p,int x,int y);
 void park_queue_position(const Park *p,const Attraction *a,int index,int *wx,int *wy);
 #define PARK_SAVE_BYTES (16+offsetof(Park,reachable)+sizeof(Park)-offsetof(Park,items))
