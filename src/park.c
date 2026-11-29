@@ -127,7 +127,7 @@ int park_remove(Park *p,int x,int y){
  park_connect(p);return 1;
 }
 void park_connect(Park *p){
- uint16_t queue[MAP*MAP];int head=0,tail=0,i,x,y,d,w,h;
+ uint16_t queue[MAP*MAP],dist[MAP][MAP];int head=0,tail=0,i,x,y,d,w,h;
  static const int dx[4]={1,0,-1,0},dy[4]={0,1,0,-1};
  memset(p->reachable,0,sizeof(p->reachable));queue[tail++]=GATE_Y*MAP+GATE_X;p->reachable[GATE_Y][GATE_X]=1;
  while(head<tail){int cell=queue[head++];x=cell%MAP;y=cell/MAP;
@@ -147,20 +147,30 @@ void park_connect(Park *p){
   * Guests follow these fields without a path search every frame. */
  for(i=0;i<=MAX_ITEMS;i++){
   Attraction *a=i<MAX_ITEMS?&p->items[i]:0;
-  uint16_t (*dist)[MAP]=p->routes[i];if(a&&!a->used)continue;
-  memset(dist,255,MAP*MAP*sizeof(uint16_t));
-  if(a&&(!a->used||!a->connected))continue;
+  uint8_t (*step)[MAP]=p->routes[i];
+  if(a&&!a->used)continue;
+  memset(step,0,MAP*MAP);
+  if(a&&!a->connected)continue;
+  memset(dist,255,sizeof(dist));
   head=tail=0;
-  if(!a){dist[GATE_Y][GATE_X]=0;queue[tail++]=GATE_Y*MAP+GATE_X;}
-  else if(catalogue[a->type].group==RIDES){dist[(int)a->ey][(int)a->ex]=0;queue[tail++]=(uint16_t)(a->ey*MAP+a->ex);}
+  if(!a){dist[GATE_Y][GATE_X]=0;step[GATE_Y][GATE_X]=ROUTE_GOAL;queue[tail++]=GATE_Y*MAP+GATE_X;}
+  else if(catalogue[a->type].group==RIDES){dist[(int)a->ey][(int)a->ex]=0;step[(int)a->ey][(int)a->ex]=ROUTE_GOAL;queue[tail++]=(uint16_t)(a->ey*MAP+a->ex);}
   else {park_dimensions(a->type,a->rotation,&w,&h);
    for(y=a->y-1;y<=a->y+h;y++)for(x=a->x-1;x<=a->x+w;x++)
-    if(inside(x,y)&&p->reachable[y][x]&&((x==a->x-1||x==a->x+w)^(y==a->y-1||y==a->y+h))){dist[y][x]=0;queue[tail++]=(uint16_t)(y*MAP+x);}
+    if(inside(x,y)&&p->reachable[y][x]&&((x==a->x-1||x==a->x+w)^(y==a->y-1||y==a->y+h))){dist[y][x]=0;step[y][x]=ROUTE_GOAL;queue[tail++]=(uint16_t)(y*MAP+x);}
   }
-  while(head<tail){int cell=queue[head++];x=cell%MAP;y=cell/MAP;
-   for(d=0;d<4;d++){int nx=x+dx[d],ny=y+dy[d];if(inside(nx,ny)&&p->reachable[ny][nx]&&dist[ny][nx]==65535){
-    dist[ny][nx]=(uint16_t)(dist[y][x]+1);queue[tail++]=(uint16_t)(ny*MAP+nx);
-   }}
+  while(head<tail){
+   int cell=queue[head++],next;
+   x=cell%MAP;y=cell/MAP;next=dist[y][x]+1;
+   for(d=0;d<4;d++){
+    int nx=x+dx[d],ny=y+dy[d];
+    if(!inside(nx,ny)||!p->reachable[ny][nx])continue;
+    if(dist[ny][nx]==65535){
+     dist[ny][nx]=(uint16_t)next;queue[tail++]=(uint16_t)(ny*MAP+nx);
+    }
+    /* Keep every shortest exit, so seeded tie-breaking stays the same. */
+    if(dist[ny][nx]==next)step[ny][nx]|=(uint8_t)(1u<<((d+2)&3));
+   }
   }
  }
 }
@@ -183,11 +193,10 @@ void park_tick(Park *p){
   cost+=(park_active(p)*(3+p->difficulty*2))/(1+p->security*3);
   p->cash-=cost;p->spent+=cost;park_message(p,"New day: wages, upkeep and theft paid.");
  }
- for(i=0;i<MAX_ITEMS;i++)if(p->items[i].used&&p->items[i].connected&&p->items[i].open&&p->items[i].condition>10)
-  appeal+=catalogue[p->items[i].type].appeal;
- if(p->park_open&&appeal&&p->ticks%40==0){
-  int willingness=12+appeal/8-p->difficulty*2;
-  if(p->ticket<=willingness)for(i=0;i<MAX_GUESTS;i++)if(!p->guests[i].used){
+ if(p->park_open&&p->ticks%40==0){
+  for(i=0;i<MAX_ITEMS;i++)if(p->items[i].used&&p->items[i].connected&&p->items[i].open&&p->items[i].condition>10)
+   appeal+=catalogue[p->items[i].type].appeal;
+  if(appeal&&p->ticket<=12+appeal/8-p->difficulty*2)for(i=0;i<MAX_GUESTS;i++)if(!p->guests[i].used){
    Guest *g=&p->guests[i];memset(g,0,sizeof(*g));g->used=1;g->x=g->nx=GATE_X;g->y=g->ny=GATE_Y;
    g->target=-1;g->colour=(uint8_t)(random_p(p)%6);p->cash+=p->ticket;p->earned+=p->ticket;p->arrivals++;break;
   }
@@ -207,8 +216,8 @@ void park_tick(Park *p){
    }if(g->target<0)g->leaving=1;
   }
   {int route=g->leaving?MAX_ITEMS:g->target;
-   uint16_t distance=p->routes[route][g->y][g->x];
-   if(!distance&&!g->leaving){Attraction *a=&p->items[route];int riders=0;
+   unsigned step=p->routes[route][g->y][g->x];
+   if(step==ROUTE_GOAL&&!g->leaving){Attraction *a=&p->items[route];int riders=0;
     for(j=0;j<MAX_GUESTS;j++)if(p->guests[j].used&&p->guests[j].riding&&p->guests[j].target==route)riders++;
     if(riders>=catalogue[a->type].capacity)continue;
     a->visitors++;a->income+=a->price;p->cash+=a->price;p->earned+=a->price;
@@ -218,7 +227,10 @@ void park_tick(Park *p){
    }
    d=(int)(random_p(p)>>16)&3;
    for(j=0;j<4;j++){int dir=(d+j)&3,nx=g->x+dx[dir],ny=g->y+dy[dir];
-    if(inside(nx,ny)&&p->reachable[ny][nx]&&p->routes[route][ny][nx]<distance){g->nx=(uint8_t)nx;g->ny=(uint8_t)ny;g->progress=8;break;}
+    /* A path edit can strand a guest next to the connected route. */
+    if((step&(1u<<dir))||(!step&&inside(nx,ny)&&p->routes[route][ny][nx])){
+     g->nx=(uint8_t)nx;g->ny=(uint8_t)ny;g->progress=8;break;
+    }
    }
   }
  }

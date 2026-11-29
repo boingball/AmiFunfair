@@ -25,6 +25,7 @@ static void cycle_view(Park *p){
 }
 static int hit(int x,int y,int bx,int by,int w,int h){return x>=bx&&x<bx+w&&y>=by&&y<by+h;}
 void ui_text(const struct surf *s,int x,int y,const char *str,int colour){
+ static const uint8_t doubled[16]={0,3,12,15,48,51,60,63,192,195,204,207,240,243,252,255};
  int c,row,b,sx=s->w/SCREEN_W,sy=s->h/SCREEN_H;
  while(*str){c=(unsigned char)*str++;if(c>='a'&&c<='z')c-=32;
   if(c>=32&&c<=95){
@@ -32,8 +33,9 @@ void ui_text(const struct surf *s,int x,int y,const char *str,int colour){
    if(s->planes&&px>=0&&py>=0&&px+6*sx<=s->w&&py+7*sy<=s->h){
     uint16_t masks[28];int nw=((px&15)+6*sx+15)/16,k=0,yy;
     for(row=0;row<7;row++){
-     uint32_t bits=0;
-     for(b=0;b<6;b++)if(font8[c-32][row]&(128>>b))bits|=((1u<<sx)-1)<<(32-(b+1)*sx);
+     unsigned glyph=font8[c-32][row]&0xfc;
+     uint32_t bits=sx==1?(uint32_t)glyph<<24:
+         ((uint32_t)doubled[glyph>>4]<<24)|((uint32_t)doubled[glyph&15]<<16);
      bits>>=px&15;
      for(yy=0;yy<sy;yy++){masks[k++]=(uint16_t)(bits>>16);if(nw==2)masks[k++]=(uint16_t)bits;}
     }

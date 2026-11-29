@@ -52,14 +52,19 @@ int main(void){
  cash=p.cash;assert(park_remove(&p,TX(17),TY(26)));assert(p.cash==cash+catalogue[ICECREAM].cost/2);
  /* A disconnected island and a diagonal contact never count as a route. */
  build_ride();assert(park_remove(&p,TX(16),TY(25)));assert(park_path(&p,TX(15),TY(24)));assert(park_path(&p,TX(15),TY(25)));
- assert(!p.items[0].connected);assert(p.routes[0][GATE_Y][GATE_X]==65535);
+ assert(!p.items[0].connected);assert(p.routes[0][GATE_Y][GATE_X]==0);
  /* Paths at the same x or y as an unplaced gate must remain selectable. */
  assert(park_at(&p,-1,3)==-1);
  park_demo(&p);assert(p.started);for(i=0;i<MAX_ITEMS;i++)if(p.items[i].used)assert(p.items[i].complete&&p.items[i].connected);
  for(i=0;i<6000;i++)park_tick(&p);assert(p.day==6&&p.arrivals>0&&p.earned>0);
  park_init(&p,0);p.started=1;assert(park_choose(&p,BOUNCY));assert(park_place(&p,50,40));assert(park_place(&p,50,39));assert(park_place(&p,51,39));
  for(y=39;y<=GATE_Y;y++)assert(park_path(&p,GATE_X,y));for(x=GATE_X;x<=51;x++)assert(park_path(&p,x,39));
- assert(p.items[0].connected&&p.routes[0][GATE_Y][GATE_X]==GATE_Y-39+50-GATE_X);
+ assert(p.items[0].connected&&p.routes[0][GATE_Y][GATE_X]==(1u<<3));
+ /* A dead-end branch must route back toward the connected path. */
+ assert(park_path(&p,GATE_X-1,40));
+ assert(park_path(&p,GATE_X-2,40));
+ assert(park_path(&p,GATE_X-2,41));
+ assert(p.routes[0][41][GATE_X-2]==(1u<<3));
  for(i=0;i<1600;i++)park_tick(&p);assert(p.items[0].visitors>0);
  puts("park: all 21 items x 4 rotations, gates, refunds, routes, guests, pricing, staff and economy passed");return 0;
 }

@@ -9,6 +9,9 @@ static uint8_t cache[MAX_SCREEN_W/8*MAX_SCREEN_H*5];
 int platform_init(void){return 0;}int platform_begin(struct surf *s){(void)s;return 0;}
 void platform_end(void){}void platform_shutdown(void){}void platform_input(Input *i){(void)i;}
 uint32_t platform_ms(void){return 0;}
+static void copy_plan_pixels(void *dest,const void *src,uint32_t bytes,int row_bytes){
+ (void)row_bytes;memcpy(dest,src,bytes);
+}
 static void render_compare(int mode){
  const FairDetail *d=&fair_modes[mode];fair_detail=mode;
  struct surf c={0},s={0};Input in={0};int x,y,b;
@@ -16,7 +19,8 @@ static void render_compare(int mode){
  s.w=d->w;s.h=d->h;s.planes=planar;s.bpr=d->bpr;s.psize=d->plane_bytes;
  memset(chunky,0,sizeof(chunky));memset(planar,0,sizeof(planar));
  r_setup(chunky,d->w,d->h);scene_draw(&p,&c);ui_draw(&p,&c,&in);
- scene_cache_bind(cache,sizeof(cache));
+ if(p.view_2d)topdown_cache_bind(cache,sizeof(cache),copy_plan_pixels);
+ else scene_cache_bind(cache,sizeof(cache));
  r_setup_planar(planar,d->bpr,d->plane_bytes,d->w,d->h,0);scene_draw(&p,&s);ui_draw(&p,&s,&in);
  /* The second draw restores cached terrain. It must also erase the old UI. */
  r_setup_planar(planar,d->bpr,d->plane_bytes,d->w,d->h,0);scene_draw(&p,&s);ui_draw(&p,&s,&in);
@@ -24,7 +28,7 @@ static void render_compare(int mode){
   int v=0;for(b=0;b<5;b++)v|=((planar[b*s.psize+y*s.bpr+x/8]>>(7-(x&7)))&1)<<b;
   assert(chunky[y*d->w+x]==v);
  }
- scene_cache_bind(0,0);
+ scene_cache_bind(0,0);topdown_cache_bind(0,0,0);
 }
 static void cache_invalidation(void){
  static Park saved;static uint8_t expected[MAX_SCREEN_W*MAX_SCREEN_H];
