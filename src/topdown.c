@@ -82,7 +82,7 @@ static struct {
  uint8_t *pixels;
  uint32_t capacity;
  PlanCopy copy;
- int valid,w,h,bpr,psize;
+ int valid,w,h,bpr,psize,scenario;
  PlanView view;
  SceneCounts counts;
  uint8_t paths[MAP][MAP],reachable[MAP][MAP],trees[MAP][MAP];
@@ -90,14 +90,28 @@ static struct {
 void topdown_cache_bind(void *memory,uint32_t bytes,PlanCopy copy){
  background.pixels=memory;background.capacity=bytes;background.copy=copy;background.valid=0;
 }
+static int path_colour(const Park *p,int x,int y){
+ return !p->reachable[y][x]?22:p->paths[y][x]==2?18:24;
+}
 static void terrain(const Park *p,const struct surf *s,const PlanView *v,const MapWindow *b,SceneCounts *counts){
  int x,y,sx,sy;
  r_clear(0);
- tile_rect(v,s,0,0,MAP,MAP,11,0);tile_rect(v,s,0,0,MAP,MAP,9,1);
+ if(p->scenario==TOWN_SQUARE){
+  tile_rect(v,s,0,0,MAP,MAP,22,0);
+  tile_rect(v,s,GATE_X-8,GATE_Y-17,17,18,11,0);
+  tile_rect(v,s,GATE_X-8,GATE_Y-17,17,18,9,1);
+ }else{
+  tile_rect(v,s,0,0,MAP,MAP,11,0);tile_rect(v,s,0,0,MAP,MAP,9,1);
+  if(p->scenario==SEASIDE){
+   tile_rect(v,s,GATE_X+14,0,MAP-GATE_X-14,MAP,17,0);
+   tile_rect(v,s,GATE_X+14,0,1,MAP,24,0);
+   tile_rect(v,s,GATE_X+15,0,1,MAP,18,0);
+  }
+ }
  for(y=b->y0;y<b->y1;y++)for(x=b->x0;x<b->x1;){
   counts->cells++;
-  if(p->paths[y][x]){int start=x,col=p->reachable[y][x]?24:22;
-   do{x++;}while(x<b->x1&&p->paths[y][x]&&(p->reachable[y][x]?24:22)==col);
+  if(p->paths[y][x]){int start=x,col=path_colour(p,x,y);
+   do{x++;}while(x<b->x1&&p->paths[y][x]&&path_colour(p,x,y)==col);
    tile_rect(v,s,start,y,x-start,1,col,0);
   }else x++;
  }
@@ -111,7 +125,7 @@ static void draw_terrain(const Park *p,const struct surf *s,const PlanView *v){
  MapWindow b;
  int can_cache=s->planes&&background.copy&&bytes<=background.capacity;
  if(can_cache&&background.valid&&s->w==background.w&&s->h==background.h&&
-    s->bpr==background.bpr&&s->psize==background.psize&&
+    s->bpr==background.bpr&&s->psize==background.psize&&p->scenario==background.scenario&&
     v->cell==background.view.cell&&v->x==background.view.x&&v->y==background.view.y&&
     !memcmp(p->paths,background.paths,sizeof(p->paths))&&
     !memcmp(p->reachable,background.reachable,sizeof(p->reachable))&&
@@ -127,13 +141,13 @@ static void draw_terrain(const Park *p,const struct surf *s,const PlanView *v){
   memcpy(background.paths,p->paths,sizeof(p->paths));
   memcpy(background.reachable,p->reachable,sizeof(p->reachable));
   memcpy(background.trees,p->trees,sizeof(p->trees));
-  background.view=*v;background.counts=scene_counts;
+  background.view=*v;background.counts=scene_counts;background.scenario=p->scenario;
   background.w=s->w;background.h=s->h;background.bpr=s->bpr;background.psize=s->psize;
   background.valid=1;
  }
 }
 void topdown_draw(Park *p,const struct surf *s){
- PlanView v=plan_view(p);int i,cell=v.cell,sx,sy;
+ PlanView v=plan_view(p);int i,cell=v.cell,sx,sy;uint8_t queued[MAX_ITEMS]={0};
  static const int ride_colours[6]={13,16,7,19,28,22};
  r_window_off();draw_terrain(p,s,&v);
  for(i=0;i<MAX_ITEMS;i++)if(p->items[i].used){
@@ -142,6 +156,12 @@ void topdown_draw(Park *p,const struct surf *s){
   if(visible(sx,sy,iw,ih)){
    int edge=i==p->selected?5:a->connected?18:14;
    rect(s,sx,sy,iw,ih,ride_colours[a->colour]);frame(s,sx,sy,iw,ih,edge);
+   if(iw>=16&&ih>=12){
+    rect(s,sx+2,sy+2,iw-4,1,4);
+    rect(s,sx+2,sy+ih-3,iw-4,2,9);
+    if(catalogue[a->type].group==STANDS)for(int k=3;k<iw-3;k+=3)
+     rect(s,sx+k,sy+2,1,3,5);
+   }
    size=iclamp((imin(iw,ih)-4)/8,1,3);
    if(imin(iw,ih)>=10)icon(s,sx+(iw-8*size)/2,sy+(ih-8*size)/2,a->type,size);else rect(s,sx+iw/2-1,sy+ih/2-1,2,2,4);
    if(a->open&&a->connected&&a->condition>10&&catalogue[a->type].group==RIDES){
@@ -161,8 +181,17 @@ void topdown_draw(Park *p,const struct surf *s){
  }
  for(i=0;i<MAX_GUESTS;i++)if(p->guests[i].used&&!p->guests[i].riding){
   Guest *g=&p->guests[i];int t=imin(g->progress,8);
-  project(&v,(g->x*t+g->nx*(8-t))*8+32,(g->y*t+g->ny*(8-t))*8+32,&sx,&sy);
-  if(visible(sx,sy,2,2)){rect(s,sx,sy,1,2,14+g->colour);scene_counts.guests++;}
+  int wx=(g->x*t+g->nx*(8-t))*8+32,wy=(g->y*t+g->ny*(8-t))*8+32;
+  if(g->wait&&g->target>=0){
+   const Attraction *a=&p->items[g->target];
+   if(a->used&&a->ex>=0)park_queue_position(p,a,queued[g->target]++,&wx,&wy);
+  }
+  project(&v,wx,wy,&sx,&sy);
+  if(visible(sx,sy,2,2)){rect(s,sx,sy,1,2,14+g->colour);
+   if(g->wait)rect(s,sx-1,sy-1,3,1,18);
+   if(i==p->guest_selected||(g->thought!=HAPPY&&((p->ticks+i*7)&63)<8))
+    rect(s,sx-1,sy-4,3,2,i==p->guest_selected?5:14);
+   scene_counts.guests++;}
  }
  project(&v,GATE_X*64+32,GATE_Y*64+32,&sx,&sy);
  rect(s,sx-cell,sy-cell/2,cell*2,cell,13);frame(s,sx-cell,sy-cell/2,cell*2,cell,5);

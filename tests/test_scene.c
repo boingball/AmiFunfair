@@ -6,6 +6,7 @@
 static Park p;
 static uint8_t chunky[MAX_SCREEN_W*MAX_SCREEN_H],planar[MAX_SCREEN_W/8*MAX_SCREEN_H*5];
 static uint8_t cache[MAX_SCREEN_W/8*MAX_SCREEN_H*5];
+int platform_file(void *data,uint32_t bytes,int action){(void)data;(void)bytes;(void)action;return 0;}
 int platform_init(void){return 0;}int platform_begin(struct surf *s){(void)s;return 0;}
 void platform_end(void){}void platform_shutdown(void){}void platform_input(Input *i){(void)i;}
 uint32_t platform_ms(void){return 0;}

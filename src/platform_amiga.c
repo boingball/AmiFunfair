@@ -51,6 +51,38 @@ int memcmp(const void *a,const void *b,unsigned long n){
  if(!(((u32)p|(u32)q)&3))while(n>=4){if(*(const u32 *)p!=*(const u32 *)q)break;p+=4;q+=4;n-=4;}
  while(n--){if(*p!=*q)return (int)*p-*q;p++;q++;}return 0;
 }
+static long file_call(long offset,long first,long second){
+ long regs[14]={0,first,second};
+ return os_call(DOSBase,offset,regs);
+}
+int platform_file(void *data,uint32_t bytes,int action){
+ enum { DOS_CLOSE=-36,DOS_DELETE=-72,DOS_RENAME=-78 };
+ const char *name="SYS:AmiFunFair.save",*temporary="SYS:AmiFunFair.tmp",*backup="SYS:AmiFunFair.bak";
+ long file,count,closed;
+ int previous;
+ if(action==2){
+  file=dos_open(name,MODE_OLDFILE);
+  if(!file)file=dos_open(backup,MODE_OLDFILE);
+  if(!file)return 0;
+  count=dos_read(file,data,bytes);
+  dos_close(file);
+  return count==(long)bytes;
+ }
+ file=dos_open(temporary,MODE_NEWFILE);
+ if(!file)return 0;
+ count=dos_write(file,data,bytes);
+ closed=file_call(DOS_CLOSE,file,0);
+ if(count!=(long)bytes||!closed){file_call(DOS_DELETE,(long)temporary,0);return 0;}
+ file=dos_open(name,MODE_OLDFILE);
+ previous=file!=0;
+ if(previous){
+  dos_close(file);file_call(DOS_DELETE,(long)backup,0);
+  if(!file_call(DOS_RENAME,(long)name,(long)backup))return 0;
+ }
+ if(file_call(DOS_RENAME,(long)temporary,(long)name))return 1;
+ if(previous)file_call(DOS_RENAME,(long)backup,(long)name);
+ return 0;
+}
 static void print(const char *s){long n=0;while(s[n])n++;os_print(s,n);}
 static u32 tod_b(void){u32 hi=CIAB_TODHI,mid=CIAB_TODMID,lo=CIAB_TODLO;return (hi<<16)|(mid<<8)|lo;}
 uint32_t plat_lines(void){static u32 last,high;u32 now=tod_b();if(now<last)high+=1UL<<24;last=now;return high+now;}
@@ -134,6 +166,7 @@ int platform_init(void){
  p=(u8 *)(((u32)chip_mem+7)&~7UL);
  for(i=0;i<NBUF;i++)for(k=0;k<2;k++){cop[i][k]=(u16 *)(p+(i*2+k)*COP_WORDS*2);}
  dispatch=(volatile u16 *)(p+NBUF*2*COP_WORDS*2);null_sprite=(u32 *)(p+NBUF*2*COP_WORDS*2+32);
+ memset((void *)held_keys,0,sizeof(held_keys));
  mouse_sprite=(u16 *)(p+NBUF*2*COP_WORDS*2+64);pointer_init(&mouse);pointer_sprite_init(mouse_sprite);fair_hardware_pointer=1;
  for(i=0;i<NBUF;i++){
   buffer_detail[i]=fair_detail;fair_native_copper(cop[i][0],(u32)screen[i],(u32)null_sprite,(u32)mouse_sprite,fair_detail,0,aga,fair_palette);fair_native_copper(cop[i][1],(u32)screen[i],(u32)null_sprite,(u32)mouse_sprite,fair_detail,1,aga,fair_palette);
@@ -199,7 +232,8 @@ static void sample_input_irq(void){
 static int raw_key(int code){switch(code){
  case 0x45:return KEY_ESC;case 0x13:return KEY_ROTATE;case 0x31:return KEY_BACKROTATE;
  case 0x40:return KEY_PAUSE;case 0x25:case 0x50:return KEY_HELP;case 0x59:return KEY_QUIT;
- case 0x34:return KEY_VIEW;case 0x42:return KEY_TAB;case 0x22:return KEY_DETAIL;
+ case 0x34:return KEY_VIEW;case 0x37:return KEY_MAP;case 0x17:return KEY_REPORT;
+ case 0x21:case 0x54:return KEY_SAVE;case 0x28:case 0x55:return KEY_LOAD;case 0x42:return KEY_TAB;case 0x22:return KEY_DETAIL;
  case 0x4f:return KEY_LEFT;case 0x4e:return KEY_RIGHT;case 0x4c:return KEY_UP;case 0x4d:return KEY_DOWN;
  case 0x10:return KEY_ORBIT_L;case 0x12:return KEY_ORBIT_R;
  case 0x0c:case 0x5e:return KEY_ZOOM_IN;case 0x0b:case 0x4a:return KEY_ZOOM_OUT;

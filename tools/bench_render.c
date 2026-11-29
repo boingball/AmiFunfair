@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <time.h>
 static Park p;static unsigned char planes[160000],cache[160000];
+int platform_file(void *data,uint32_t bytes,int action){(void)data;(void)bytes;(void)action;return 0;}
 int platform_init(void){return 0;}int platform_begin(struct surf *s){(void)s;return 0;}void platform_end(void){}void platform_shutdown(void){}void platform_input(Input *i){(void)i;}uint32_t platform_ms(void){return 0;}
 int main(int argc,char **argv){struct surf s={0};Input in={0};clock_t start,end;int i;
 park_demo(&p);for(i=0;i<1400;i++)park_tick(&p);

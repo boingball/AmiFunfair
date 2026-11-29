@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 static uint8_t pixels[MAX_SCREEN_W*MAX_SCREEN_H];
+int platform_file(void *data,uint32_t bytes,int action){(void)data;(void)bytes;(void)action;return 0;}
 int platform_init(void){return 1;}
 int platform_begin(struct surf *s){(void)s;return 0;}
 void platform_end(void){}
