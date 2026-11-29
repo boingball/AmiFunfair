@@ -57,5 +57,5 @@ void platform_input(Input *in){SDL_Event e;
 uint32_t platform_ms(void){return SDL_GetTicks();}
 void platform_shutdown(void){SDL_ShowCursor(SDL_ENABLE);if(texture)SDL_DestroyTexture(texture);if(renderer)SDL_DestroyRenderer(renderer);if(window)SDL_DestroyWindow(window);SDL_Quit();}
 #ifndef FAIR_NO_MAIN
-int main(void){return game_run();}
+int main(void){return game_run(0);}
 #endif

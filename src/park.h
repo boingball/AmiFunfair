@@ -9,6 +9,7 @@
 #define GATE_Y (MAP-2)
 #define CAMERA_STRAIGHT 2048
 enum { RIDES, STANDS, STAFF, LANDSCAPE, PARK_MENU };
+enum { ROUTE_GOAL = 16 }; /* Bits 0–3 are shortest-path directions. */
 enum { SELECT, BUILD, ENTRANCE, EXIT, PATH, ERASE, TREE };
 enum { BOUNCY, GHOST, WOODEN, CORKSCREW, MOUSE, ICECREAM, CANDY, TOILETS,
        COFFEE, CHIPS, TEACUPS, PIRATE, JETS, DODGEMS, CAROUSEL, HELTER,
@@ -41,7 +42,7 @@ typedef struct {
     uint8_t difficulty,ticket,security,mechanics,paused,park_open;
     uint8_t paths[MAP][MAP],trees[MAP][MAP],reachable[MAP][MAP];
     /* Cached shortest routes, rebuilt only when the layout changes. */
-    uint16_t routes[MAX_ITEMS+1][MAP][MAP];
+    uint8_t routes[MAX_ITEMS+1][MAP][MAP];
     Attraction items[MAX_ITEMS];
     Guest guests[MAX_GUESTS];
     int selected,pending,tool,buy_type,rotation,colour,speed;

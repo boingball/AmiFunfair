@@ -11,8 +11,10 @@ Shell. Choose Easy, Medium or Hard, or **Play Showcase Park** for a populated
 example. Starting money is exactly **500,000 / 250,000 / 100,000**.
 
 Target: **68020 or better**, ECS/AGA, mouse, at least 2 MB available memory, with Fast RAM strongly recommended.
-A **68020/68030 with at least 2 MB Fast RAM** is a useful testing baseline. The game starts at 320x200 in 32 colours. **D** or **Park > Detail** cycles
-through the supported modes; the vertical window fits both PAL and NTSC.
+A **68020/68030 with at least 2 MB Fast RAM** is a useful testing baseline.
+The Amiga game starts in the 2D management view at 320x200 in 32 colours.
+Use **V** to switch to the 3D ride view or return to 2D. **D** or
+**Park > Detail** cycles through the supported modes, which fit PAL and NTSC.
 Fast RAM drawing is selected automatically when its allocation succeeds;
 otherwise the engine draws directly into chip RAM. No FPU is needed.
 
@@ -34,10 +36,15 @@ while a new frame is still rendering. A published picture stays immutable for
 both fields. The display changes mode only when the next complete picture is
 ready; no field wait can stall input or prevent cycling back to Normal.
 
-The executable and ADF are build-verified. Core gameplay and the 68k rendering
-paths have been tested under qemu-m68k; the AmigaOS screen takeover, keyboard,
-mouse and exit restoration still need testing in WinUAE and on real hardware.
-There is no measured real-Amiga frame-rate claim yet.
+Core gameplay and the 68k rendering paths can be checked with
+`make test test_68k`. For a native benchmark, run `AmiFunFair BENCH2D` or
+`AmiFunFair BENCH3D` from the Amiga Shell. Each runs 32 Normal-detail showcase
+frames and prints the elapsed milliseconds after restoring the display.
+
+In FS-UAE on the stock A1200 profile (68020/AGA, Kickstart 3.2.2), those
+32 frames took 10.363 seconds in 2D and 39.903 seconds in 3D. The matching
+baseline took 11.160 and 40.606 seconds. These timings include native
+presentation and apply to the emulated profile.
 
 ## 68020 responsiveness and performance
 
@@ -53,9 +60,17 @@ With available Fast RAM, static terrain/path pixels are cached until the camera,
 layout, connectivity or resolution changes. Adjacent path tiles are combined,
 planar text is drawn in masked glyph batches, distant thin beams use one
 projected ribbon, and guests use small screen-facing figures. Off-screen rides
-are culled before building their models. Route updates no longer clear unused
-attraction distance maps. If a terrain cache cannot be allocated, rendering still
-works normally.
+are culled before building their models. If a terrain cache cannot be allocated,
+rendering still works normally.
+
+Normal-detail 2D rendering retains the grass, paths and trees between frames.
+On a stock Amiga, the blitter restores that background from a 40,000-byte
+chip-memory buffer. If the extra allocation fails, the game draws the terrain
+directly. Camera movement and changes to paths, connectivity or trees refresh
+the background.
+
+Guest routes store one byte per tile and destination. Route construction reuses
+a shared distance map and keeps all equally short choices available.
 
 For the earlier 32x32 version, a controlled 100-frame Normal planar scene+UI benchmark under qemu-m68k
 (`-cpu m68020`) took 0.302 s before and 0.114 s after these changes. This is a

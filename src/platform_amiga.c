@@ -17,7 +17,7 @@ static int taken,aga,draw_buf,capacity;
 static u32 screen_bytes,fast_bytes,ground_bytes;
 static int frame_fast;
 static void *screen_mem[NBUF],*chip_mem;
-static u8 *screen[NBUF],*fast,*ground_mem;
+static u8 *screen[NBUF],*fast,*ground_mem,*plan_mem;
 static u16 *cop[NBUF][2];
 static u32 *null_sprite;
 static u16 *mouse_sprite;
@@ -56,6 +56,17 @@ static u32 tod_b(void){u32 hi=CIAB_TODHI,mid=CIAB_TODMID,lo=CIAB_TODLO;return (h
 uint32_t plat_lines(void){static u32 last,high;u32 now=tod_b();if(now<last)high+=1UL<<24;last=now;return high+now;}
 static int vpos(void){return (int)((REGL(VPOSR)>>8)&0x1ff);}
 static void wait_blit(void){(void)REG(DMACONR);while(REG(DMACONR)&0x4000);}
+static void copy_plan(void *dest,const void *src,uint32_t bytes,int row_bytes){
+ enum { BLTAPT=0x050, BLTAMOD=0x064 };
+ if(frame_fast){memcpy(dest,src,bytes);return;}
+ wait_blit();
+ REG(BLTCON0)=0x09f0;REG(BLTCON1)=0;
+ REG(BLTAFWM)=0xffff;REG(BLTALWM)=0xffff;
+ REG(BLTAMOD)=0;REG(BLTDMOD)=0;
+ REGL(BLTAPT)=(u32)src;REGL(BLTDPT)=(u32)dest;
+ REG(BLTSIZE)=(u16)(((bytes/row_bytes)<<6)|(row_bytes/2));
+ wait_blit();
+}
 /* IRQ runs even while the CPU is drawing a slow hires frame. It never waits
  * for a field or a blit and never changes a frame that is being rendered. */
 void fair_vblank(void){
@@ -80,7 +91,8 @@ void platform_shutdown(void){
   gfx_loadview(gfxbase,old_view);gfx_waittof(gfxbase);gfx_waittof(gfxbase);
   os_permit();gfx_disownblitter(gfxbase);taken=0;
  }
- scene_cache_bind(0,0);
+ scene_cache_bind(0,0);topdown_cache_bind(0,0,0);
+ if(plan_mem)os_free(plan_mem,fair_modes[DETAIL_NORMAL].bytes);plan_mem=0;
  if(ground_mem)os_free(ground_mem,ground_bytes);ground_mem=0;
  if(fast)os_free(fast,fast_bytes);fast=0;
  for(i=0;i<NBUF;i++){if(screen_mem[i])os_free(screen_mem[i],screen_bytes+8);screen_mem[i]=0;}
@@ -116,6 +128,9 @@ int platform_init(void){
  fair_detail=fair_requested_detail;
  fast_bytes=screen_bytes;fast=reserve_fast(&fast_bytes);
  ground_bytes=screen_bytes;ground_mem=reserve_fast(&ground_bytes);scene_cache_bind(ground_mem,ground_bytes);
+ /* Normal detail fits the classic blitter's 1023-row limit as five stacked planes. */
+ plan_mem=os_alloc(fair_modes[DETAIL_NORMAL].bytes,MEMF_CHIP);
+ if(plan_mem)topdown_cache_bind(plan_mem,fair_modes[DETAIL_NORMAL].bytes,copy_plan);
  p=(u8 *)(((u32)chip_mem+7)&~7UL);
  for(i=0;i<NBUF;i++)for(k=0;k<2;k++){cop[i][k]=(u16 *)(p+(i*2+k)*COP_WORDS*2);}
  dispatch=(volatile u16 *)(p+NBUF*2*COP_WORDS*2);null_sprite=(u32 *)(p+NBUF*2*COP_WORDS*2+32);
@@ -158,8 +173,12 @@ void platform_end(void){
  if(frame_fast){const u32 *src=(const u32 *)fast;u32 *dst=(u32 *)screen[draw_buf],n=(u32)d->bytes/16;
   while(n--){dst[0]=src[0];dst[1]=src[1];dst[2]=src[2];dst[3]=src[3];src+=4;dst+=4;}
  }
- fair_native_copper(cop[draw_buf][0],(u32)screen[draw_buf],(u32)null_sprite,(u32)mouse_sprite,fair_detail,0,aga,fair_palette);
- fair_native_copper(cop[draw_buf][1],(u32)screen[draw_buf],(u32)null_sprite,(u32)mouse_sprite,fair_detail,1,aga,fair_palette);
+ /* The copper programs depend on the buffer's address and detail only. */
+ if(buffer_detail[draw_buf]!=fair_detail){
+  fair_native_copper(cop[draw_buf][0],(u32)screen[draw_buf],(u32)null_sprite,(u32)mouse_sprite,fair_detail,0,aga,fair_palette);
+  if(fair_detail==DETAIL_LACE)
+   fair_native_copper(cop[draw_buf][1],(u32)screen[draw_buf],(u32)null_sprite,(u32)mouse_sprite,fair_detail,1,aga,fair_palette);
+ }
  /* Metadata is committed before publishing the buffer to the IRQ. */
  REG(INTENA)=0x0020;buffer_detail[draw_buf]=fair_detail;
  draw_buf=fair_publish(&frames,draw_buf);REG(INTENA)=0x8020;
@@ -202,4 +221,33 @@ void platform_input(Input *in){
  }
 }
 uint32_t platform_ms(void){uint32_t n=plat_lines();return (n/125)*8+(n%125)*64/1000;}
-int main(void){return game_run();}
+/* Fixed showcase workload, including drawing and native presentation. */
+static int benchmark(int view_2d){
+ enum { FRAMES=32 };
+ struct surf s;Input in={0};uint32_t start,elapsed;
+ char line[80],*e;
+ int i;
+ park_demo(&fair_park);
+ for(i=0;i<600;i++)park_tick(&fair_park);
+ fair_park.view_2d=view_2d;
+ if(!platform_init())return 20;
+ platform_begin(&s);scene_draw(&fair_park,&s);ui_draw(&fair_park,&s,&in);platform_end();
+ start=platform_ms();
+ for(i=0;i<FRAMES;i++){
+  park_tick(&fair_park);
+  platform_begin(&s);scene_draw(&fair_park,&s);ui_draw(&fair_park,&s,&in);platform_end();
+ }
+ elapsed=platform_ms()-start;
+ platform_shutdown();
+ e=str_cat(line,view_2d?"BENCH2D frames=":"BENCH3D frames=");
+ e=str_num(e,FRAMES);e=str_cat(e," ms=");e=str_num(e,elapsed);*e++='\n';
+ os_print(line,e-line);
+ return 0;
+}
+int main(void){
+ if(cli_arglen>=7&&(cli_arglen==7||cli_args[7]<=' ')){
+  if(!memcmp(cli_args,"BENCH2D",7))return benchmark(1);
+  if(!memcmp(cli_args,"BENCH3D",7))return benchmark(0);
+ }
+ return game_run(1);
+}
