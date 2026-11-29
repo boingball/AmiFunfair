@@ -464,6 +464,7 @@ void park_scenario(Park *p,int scenario){
   p->camera_x=(GATE_X-1)*64;p->camera_y=(GATE_Y-15)*64;
   p->paths[(int)p->items[0].ey][(int)p->items[0].ex]=2;
   park_queue(p,p->items[0].ex,p->items[0].ey+1);
+  park_path_stroke(p,GATE_X+11,GATE_Y-7,GATE_X+13,GATE_Y-7,0);
  }
  p->scenario=(uint8_t)scenario;p->selected=-1;p->earned=p->spent=p->daily_net=0;
  p->report=REPORT_PARK;

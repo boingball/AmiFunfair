@@ -106,6 +106,15 @@ static void terrain(const Park *p,const struct surf *s,const PlanView *v,const M
    tile_rect(v,s,GATE_X+14,0,MAP-GATE_X-14,MAP,17,0);
    tile_rect(v,s,GATE_X+14,0,1,MAP,24,0);
    tile_rect(v,s,GATE_X+15,0,1,MAP,18,0);
+   /* Boardwalk and pier sit outside the playable shore tiles. */
+   tile_rect(v,s,GATE_X+14,GATE_Y-7,9,2,7,0);
+   tile_rect(v,s,GATE_X+21,GATE_Y-8,3,4,7,0);
+   tile_rect(v,s,GATE_X+21,GATE_Y-8,3,4,6,1);
+   for(int x=GATE_X+14;x<GATE_X+21;x++){
+    int px=v->x-(x+1)*v->cell,py=v->y+(GATE_Y-7)*v->cell;
+    rect(s,px,py,1,2*v->cell,8);
+    rect(s,px,py,2,2,5);rect(s,px,py+2*v->cell-2,2,2,5);
+   }
   }
  }
  for(y=b->y0;y<b->y1;y++)for(x=b->x0;x<b->x1;){

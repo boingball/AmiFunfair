@@ -203,7 +203,15 @@ void ui_draw(Park *p,const struct surf *s,const Input *in){
  if(inspector(p)&&p->started)inspect_draw(p,s);
  if(p->report&&p->started)draw_report(p,s);
  ui_rect(s,0,137,320,15,1);
- brief(s,4,138,p->message,52,4);if(str_len(p->message)>52)brief(s,4,145,p->message+52,52,23);
+ {
+  int length=str_len(p->message),split=imin(length,52);
+  if(length>52){
+   while(split>0&&p->message[split]!=' ')split--;
+   if(!split)split=52;
+  }
+  brief(s,4,138,p->message,split,4);
+  if(split<length)brief(s,4,145,p->message+split+(p->message[split]==' '),52,23);
+ }
  panel(s,0,152,320,34);
  if(p->category==RIDES||p->category==STANDS){
   int list[ITEM_COUNT],n=0;
