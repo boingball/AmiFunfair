@@ -8,6 +8,9 @@ static uint16_t *colour(uint16_t *c,int reg,uint32_t rgb,int aga){
  else{MOVE(reg,hi12(rgb));}return c;
 }
 int fair_native_copper(uint16_t *out,uint32_t planes,uint32_t ns,uint32_t pointer,int mode,int field,int aga,const uint32_t *palette){
+ return fair_sky_copper(out,planes,ns,pointer,mode,field,aga,palette,0);
+}
+int fair_sky_copper(uint16_t *out,uint32_t planes,uint32_t ns,uint32_t pointer,int mode,int field,int aga,const uint32_t *palette,const uint32_t *sky){
  uint16_t *c=out;const FairDetail *d=&fair_modes[mode];int i,lace=mode==DETAIL_LACE;
  MOVE(0x1fc,aga?3:0);MOVE(0x100,0x5200|(mode!=DETAIL_NORMAL?0x8000:0)|(lace?4:0));
  MOVE(0x102,0);MOVE(0x104,0x0024);MOVE(0x106,0x0c40);MOVE(0x10c,aga?0x00ff:0x0011);
@@ -28,6 +31,9 @@ int fair_native_copper(uint16_t *out,uint32_t planes,uint32_t ns,uint32_t pointe
  for(i=0;i<5;i++){
   uint32_t a=planes+i*d->plane_bytes+(lace?field*d->bpr:0);
   MOVE(0x0e0+i*4,a>>16);MOVE(0x0e2+i*4,a&65535);
+ }
+ if(sky)for(i=0;i<200;i++)if(!i||sky[i]!=sky[i-1]){
+  *c++=(uint16_t)((44+i)<<8|7);*c++=0xfffe;c=colour(c,0x180,sky[i],aga);
  }
  *c++=0xf407;*c++=0xfffe;
  MOVE(0x100,0x0200|(lace?4:0));c=colour(c,0x180,0,aga);

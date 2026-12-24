@@ -11,6 +11,7 @@ typedef struct {
  PointerEvent events[POINTER_EVENTS];
 } FairPointer;
 void pointer_init(volatile FairPointer *p);
+void pointer_resume(volatile FairPointer *p);
 void pointer_sample(volatile FairPointer *p,uint16_t counters,int buttons);
 void pointer_key(volatile FairPointer *p,int rawkey);
 int pointer_pop(volatile FairPointer *p,PointerEvent *e);

@@ -43,7 +43,7 @@ void park_init(Park *p,int d){
  p->cash=p->difficulty==0?500000:p->difficulty==1?250000:100000;
  p->selected=p->pending=p->guest_selected=-1;p->rating=70;p->buy_type=-1;p->hover_x=p->hover_y=-1;
  p->ticket=10;p->park_open=1;p->rng=0xaff2026;p->day=1;p->speed=1;
- p->camera_x=GATE_X*64+32;p->camera_y=(GATE_Y-14)*64+32;p->camera_yaw=CAMERA_STRAIGHT;p->camera_distance=2400;
+ p->camera_x=GATE_X*64+32;p->camera_y=(GATE_Y-14)*64+32;p->camera_yaw=CAMERA_STRAIGHT;p->camera_distance=1500;
  for(y=GATE_Y-5;y<=GATE_Y;y++)p->paths[y][GATE_X]=1;
  park_connect(p);park_message(p,"Welcome! Choose Rides or Stands below.");
 }
@@ -515,7 +515,7 @@ int park_save_decode(Park *p,const uint8_t *data){
  if(p->pending>=0&&p->pending<MAX_ITEMS&&p->items[p->pending].used)park_cancel(p);
  else{p->pending=-1;p->tool=SELECT;p->buy_type=-1;}
  p->category=PARK_MENU;p->page=p->show_help=p->save_action=0;
- if(p->camera_distance<550||p->camera_distance>3500)p->camera_distance=2400;
+ if(p->camera_distance<550||p->camera_distance>3500)p->camera_distance=1500;
  park_connect(p);
  return 1;
 }

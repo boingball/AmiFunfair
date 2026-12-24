@@ -123,9 +123,62 @@ static void report_flow(void){
  park_path_stroke(&p,GATE_X,GATE_Y-5,GATE_X+4,GATE_Y-8,0);
  assert(p.reachable[GATE_Y-8][GATE_X+4]&&p.spent==7*20);
 }
+static void press(int x,int y,int left){Input in={0};in.mx=x;in.my=y;in.left=left;in.right=in.rheld=!left;game_input(&p,&in);}
+static void at(int x,int y,int rheld){Input in={0};in.mx=x;in.my=y;in.rheld=rheld;game_input(&p,&in);}
+static void menus_and_mouse(void){
+ Input in={0};int view,x,y,tx,ty,gx,gy;
+ fair_detail=fair_requested_detail=DETAIL_NORMAL;r_setup(chunky,320,200);
+ for(view=0;view<2;view++){
+  park_demo(&p);p.view_2d=view;p.selected=-1;
+  /* The ground stays under the mouse while the right button is held. */
+  assert(scene_ground(&p,150,80,&gx,&gy));press(150,80,0);at(190,95,1);at(210,100,1);
+  assert(scene_ground(&p,210,100,&x,&y));assert(x-gx<24&&gx-x<24&&y-gy<24&&gy-y<24);at(210,100,0);
+  /* A click without a drag zooms in there, and out again. */
+  x=p.camera_distance;assert(scene_pick(&p,120,70,&tx,&ty));press(120,70,0);at(120,70,0);
+  assert(p.camera_distance<x&&p.camera_x/64==tx&&p.camera_y/64==ty);press(160,75,0);at(160,75,0);assert(p.camera_distance>x);
+  /* With a ride in hand it puts that down instead. */
+  assert(park_choose(&p,BOUNCY));x=p.camera_distance;press(160,75,0);at(160,75,0);assert(p.tool==SELECT&&p.camera_distance==x);
+  p.selected=0;press(160,75,0);at(161,75,1);at(161,75,0);assert(p.selected<0&&p.camera_distance==x);
+ }
+ /* A menu by left clicks; held on the right button; put away by a click outside. */
+ park_demo(&p);press(10,5,1);press(20,14+2+11+3,1);assert(p.save_action==DO_SAVE);p.save_action=0;
+ press(80,5,0);at(80,14+2+11+3,1);at(80,14+2+11+3,0);assert(p.paused);
+ press(80,5,1);press(80,14+2+2*11+3,1);assert(fair_speed==2);press(290,162,1);
+ x=(int)p.cash;press(10,5,1);press(200,100,1);assert(!p.save_action&&p.cash==x&&p.selected<0);
+ press(40,5,1);press(50,14+2+3,1);assert(p.view_2d);
+ /* Leaving asks first. */
+ press(10,5,1);press(20,14+2+3*11+3,1);assert(!p.save_action);press(220,80,1);assert(!p.save_action&&p.started);
+ in.key=KEY_QUIT;game_input(&p,&in);press(150,80,1);assert(p.save_action==DO_QUIT);p.save_action=0;
+ press(10,5,1);press(20,14+2+3,1);press(90,80,1);assert(p.save_action==DO_SAVE_NEW);p.save_action=0;
+ press(10,5,1);press(20,14+2+3,1);press(150,80,1);assert(!p.started&&!p.save_action&&p.view_2d);
+ press(80,190,1);assert(p.save_action==DO_LOAD);p.save_action=0;press(280,190,1);assert(p.save_action==DO_QUIT);p.save_action=0;
+ press(180,170,1);assert(p.started&&p.scenario==SEASIDE);fair_speed=1;
+}
+/* The rides on the 2D map: afresh each frame on a fast machine; else kept in
+ * the background once the map is still, and taken out when it changes. */
+static void rides_from_above(void){
+ static uint8_t live[320*200/8*5],now[320*200/8*5];struct surf s={0};int i,x,y;
+ const FairDetail *d=&fair_modes[DETAIL_NORMAL];
+ fair_detail=DETAIL_NORMAL;s.w=d->w;s.h=d->h;s.bpr=d->bpr;s.psize=d->plane_bytes;s.planes=now;
+ #define DRAW() (r_setup_planar(now,d->bpr,d->plane_bytes,d->w,d->h,0),scene_draw(&p,&s))
+ park_demo(&p);p.view_2d=1;p.selected=-1;topdown_cache_bind(cache,sizeof(cache),copy_plan_pixels);
+ topdown_live=1;memset(now,0,sizeof(now));DRAW();DRAW();memcpy(live,now,sizeof(live));
+ topdown_live=0;DRAW();assert(memcmp(live,now,sizeof(live)));for(i=0;i<20;i++)DRAW();assert(!memcmp(live,now,sizeof(live)));
+ p.items[1].colour=(uint8_t)((p.items[1].colour+1)%6);DRAW();assert(memcmp(live,now,sizeof(live)));
+ for(i=0;i<20;i++)DRAW();memcpy(live,now,sizeof(live));topdown_live=1;DRAW();assert(!memcmp(live,now,sizeof(live)));
+ for(i=0;i<3;i++){p.camera_distance=550+i*1400;p.camera_x=1400;p.camera_y=1100;DRAW();}
+ /* A ride's picture is where its footprint is. */
+ park_init(&p,0);p.started=1;p.items[0]=(Attraction){.used=1,.type=GHOST,.x=30,.y=50,.ex=-1,.xx=-1,.complete=1,.connected=1};
+ p.view_2d=1;p.camera_x=33*64;p.camera_y=51*64;p.camera_distance=1000;s=(struct surf){.buf=chunky,.w=320,.h=200};
+ static uint8_t with[320*200];r_setup(chunky,320,200);scene_draw(&p,&s);memcpy(with,chunky,sizeof(with));p.items[0].used=0;r_setup(chunky,320,200);scene_draw(&p,&s);
+ {int x0,y0,x1,y1,in=0;topdown_project(&p,35*64,50*64,&x0,&y0);topdown_project(&p,30*64,54*64,&x1,&y1);
+  for(y=VIEW_TOP;y<VIEW_BOTTOM;y++)for(x=0;x<320;x++)if(with[y*320+x]!=chunky[y*320+x]){assert(x>=x0-6&&x<x1+6&&y>=y0-6&&y<y1+6);in++;}
+  assert(in>(x1-x0)*(y1-y0)*3/4);}
+ topdown_live=0;
+}
 int main(void){
  int mode,i,t,r,x,y,sx,sy,checks=0;Input in={0};struct pvert v;
- report_flow();view_and_pan_checks();topdown_build_check();culling_checks();cache_invalidation();park_demo(&p);for(mode=0;mode<DETAIL_COUNT;mode++)render_compare(mode);
+ menus_and_mouse();rides_from_above();report_flow();view_and_pan_checks();topdown_build_check();culling_checks();cache_invalidation();park_demo(&p);for(mode=0;mode<DETAIL_COUNT;mode++)render_compare(mode);
  /* Every ride model draws identically through the PC chunky and Amiga planar paths. */
  for(t=0;t<ITEM_COUNT;t++)for(r=0;r<4;r++){
   park_init(&p,0);p.started=1;park_choose(&p,t);p.rotation=r;assert(park_place(&p,10,10));
@@ -145,7 +198,7 @@ int main(void){
   }
  }assert(checks>50);
  /* Start menu, bottom tabs/cards, inspector changes, rotate and cancellation. */
- fair_detail=fair_requested_detail=DETAIL_NORMAL;park_init(&p,0);in.left=1;in.mx=140;in.my=105;game_input(&p,&in);assert(p.started&&p.cash==250000);
+ fair_detail=fair_requested_detail=DETAIL_NORMAL;park_init(&p,0);ui_title(&p);assert(!p.started);in.left=1;in.mx=180;in.my=148;game_input(&p,&in);assert(p.started&&p.cash==250000);
  in.mx=50;in.my=165;game_input(&p,&in);assert(p.tool==BUILD&&p.buy_type==BOUNCY);
  in.left=0;in.key=KEY_ROTATE;game_input(&p,&in);assert(p.rotation==1);
  in.key=KEY_ESC;game_input(&p,&in);assert(p.tool==SELECT&&p.pending<0);
@@ -155,6 +208,6 @@ int main(void){
  in.mx=99;in.my=160;game_input(&p,&in);assert(p.ticket==11);
  in.mx=290;in.my=190;game_input(&p,&in);assert(p.show_help);
  in.left=0;in.key=KEY_DETAIL;game_input(&p,&in);assert(fair_requested_detail==DETAIL_HIRES);game_input(&p,&in);assert(fair_requested_detail==DETAIL_LACE);
- p.show_help=0;in.key=KEY_NONE;in.left=1;in.mx=260;in.my=176;game_input(&p,&in);assert(fair_requested_detail==DETAIL_NORMAL);
+ p.show_help=0;in.key=KEY_NONE;in.left=1;in.mx=40;in.my=5;game_input(&p,&in);in.my=14+2+4*11+3;game_input(&p,&in);assert(fair_requested_detail==DETAIL_NORMAL);
  puts("scene/UI: 504 model/rotation/view/detail planar comparisons, scaled picking and UI flow passed");return 0;
 }

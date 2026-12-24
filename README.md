@@ -6,14 +6,18 @@ hire staff, and watch animated rides and visitors.
 
 ## Play on an Amiga
 
-Boot `AmiFunFair.adf` or copy `AmiFunFair` to your hard disk and run it from the
-Shell. Choose Easy, Medium or Hard, or **Play Showcase Park** for a populated
-example. Starting money is exactly **500,000 / 250,000 / 100,000**.
+Boot `AmiFunFair.adf`, or copy the drawer to your hard disk and double-click
+its icon. The title page starts a new park (Easy, Medium or Hard), the
+**Showcase** or one of the two weekend scenarios, or loads your saved park.
+Starting money is exactly **500,000 / 250,000 / 100,000**.
 
 Target: **68020 or better**, ECS/AGA, mouse, at least 2 MB available memory, with Fast RAM strongly recommended.
 A **68020/68030 with at least 2 MB Fast RAM** is a useful testing baseline.
-The Amiga game starts in the 2D management view at 320x200 in 32 colours.
-Use **V** to switch to the 3D ride view or return to 2D. **D** or **Park > Detail** cycles through
+The game starts in the 3D view on a 68030 or better. A 68020 needs over a
+second for each 3D picture, so there it starts on the 2D map. **V** or the
+**View** menu changes over at any time. The words `2D` and `3D` choose one from
+the Shell, and so do the ToolTypes of the icon (take the brackets off).
+**D** or **View > Detail** cycles through
 the supported modes, which fit PAL and NTSC.
 Fast RAM drawing is selected automatically when its allocation succeeds;
 otherwise the engine draws directly into chip RAM. No FPU is needed.
@@ -77,7 +81,8 @@ paused. Press Space when you are ready.
   stock, yesterday's sales and net income. Restocks, wages, upkeep and theft
   are included in park operating results.
 - **M** shows a clickable park map. **S** or **F5** saves. **L** or
-  **F6** loads. The Park tab also has Save, Load and Quit buttons. On Amiga the
+  **F6** loads. Both are in the **File** menu, with New Park and Quit, which
+  ask whether to save first. On Amiga the
   save lives on the boot volume at `SYS:AmiFunFair.save`, so a build launched
   from a read-only NAS can still save to a writable system volume. PC saves
   use the working directory. Saves are versioned for this build format.
@@ -124,13 +129,19 @@ The park is now **64x64 tiles**, four times the original 32x32 area. The entranc
 and showcase layout sit at the front of the larger site. The starting 3D view is
 straight ahead (0-degree map rotation), rather than angled about 20 degrees.
 
-Press **V**, or **Park > View**, to switch between the 3D park and a genuine
-**2D top-down renderer**. The 2D mode uses flat attraction icons, paths, trees,
-visitors and entrance/exit markers; it does not render any 3D ride geometry.
-Purchasing, footprint rotation, gates, pricing, staff and the simulation are
-shared, and switching views keeps an unfinished build. The 2D view is fixed
-north-up; Q/E orbit only the 3D view. D still selects display resolution in either
-view. The chosen view also survives the title/difficulty screen.
+Press **V**, or use the **View** menu, to switch between the 3D park and the
+**2D map**. The map's rides are the 3D models seen from straight above. A 68040
+or 68060 draws them afresh each picture, so they move. A slower machine shows
+coloured plans while the map moves or changes, then draws the rides into the
+kept background once it has been still for a few pictures; they stand still
+there. Purchasing, footprint rotation, gates, pricing, staff and the simulation
+are shared, and switching views keeps an unfinished build. The map is fixed
+north-up; Q/E orbit only the 3D view. D selects display resolution in either
+view. The chosen view also survives the title page.
+
+Hold the **right mouse button** and drag to move the park about: the ground
+stays under the pointer. **Click** the right button to zoom in on that spot,
+and again to zoom out.
 
 Arrow keys pan toward the corresponding side of the screen, including after
 orbiting the 3D camera. The camera can scroll across the whole 64x64 site.
@@ -153,12 +164,12 @@ Objects outside the camera continue to participate in the simulation.
 6. Click an attraction to adjust price, colour, speed, open/closed status or sell
    it. The inspector shows condition, visits and connection status.
 
-Right click or Esc cancels a build. Cancelling during either gate stage removes
+A right click or Esc cancels a build. Cancelling during either gate stage removes
 the unfinished ride and refunds its **entire** purchase price. Completed rides
 sell for half price. Paths cost 20; decorative trees cost 50.
 
 Click the front entrance or **Park** to set admission, open/close the park,
-pause, or start another park. Expensive admission reduces demand; visitors reject
+pause, or change how fast time runs (1, 2 or 4 times). Expensive admission reduces demand; visitors reject
 overpriced attractions. Visitors follow cached shortest paths to attractions,
 wait for capacity, spend time riding, emerge at the exit, then eventually leave.
 
@@ -171,7 +182,10 @@ seconds of simulation, and wages/upkeep are charged even if the park is closed.
 | --- | --- |
 | Left click | Select, purchase, place, use menus |
 | Hold left mouse | Paint paths or plant trees |
-| Right click / Esc | Cancel current tool / unfinished build |
+| Hold right mouse and drag | Move the park about |
+| Right click | Zoom in there, or out again; with a tool in hand, cancel it |
+| File, View, Park (top) | Menus: click, or hold the right button and let go on a row |
+| Esc | Cancel current tool / unfinished build |
 | R / Z | Rotate the selected footprint |
 | Arrow keys | Pan the park |
 | Q / E | Orbit the camera |
@@ -179,8 +193,8 @@ seconds of simulation, and wages/upkeep are charged even if the park is closed.
 | Mouse wheel (PC) | Zoom |
 | Space | Pause / resume |
 | Tab | Cycle bottom categories |
-| V / Park > View | Toggle 2D top-down / 3D |
-| D / Park > Detail | Cycle Normal / Hires / Hires Laced |
+| V / View menu | Toggle 2D top-down / 3D |
+| D / View > Detail | Cycle Normal / Hires / Hires Laced |
 | H / F1 | Handbook |
 | F10 | Quit and restore the desktop |
 
@@ -269,13 +283,16 @@ artifacts. Its only upload is the game executable, ADF and test render.
 * `src/park.c` / `park.h`: platform-independent simulation and placement rules.
 * `src/scene.c`: Ami3D models, camera, viewport culling and ground picking.
 * `src/topdown.c`: 2D park renderer, icons and map picking.
-* `src/ui.c`: bottom menus, difficulty screen, inspectors and mouse interaction.
+* `src/ui.c`: menus, title page, inspectors and mouse interaction.
 * `src/detail.c` / `detail.h`: detail modes and field/buffer ownership.
 * `src/native_video.c`: testable native Copper lists and pointer palette.
 * `src/pointer.c`: VBlank mouse/event queue and hardware sprite data.
 * `src/platform_amiga.c`: planar display, native input, AGA detail selection.
 * `src/vblank_68k.S`: VBlank field switching and vector-base glue.
 * `src/platform_sdl.c`: interactive PC frontend using the same game/render code.
+* `src/brand_data.c`: the boingball.uk start-up screen.
+* `tools/wbicons.py`, `icons/`: the Workbench icons. `make drawer` packs them
+  with the game in `build/release`.
 * `src/platform_host.c`: deterministic, display-free image generation.
 * `tests/`: gameplay, input and chunky/planar regression checks.
 

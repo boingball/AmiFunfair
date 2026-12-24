@@ -265,7 +265,7 @@ static int in_window(const MapWindow *b,int x,int y,int w,int h){
 static uint8_t *ground_cache;
 static uint32_t ground_capacity;
 static uint8_t saved_paths[MAP][MAP],saved_reachable[MAP][MAP];
-static int cache_valid,cache_x,cache_y,cache_yaw,cache_distance,cache_w,cache_h,cache_planar,cache_bpr;
+static int cache_valid,cache_scenario,cache_x,cache_y,cache_yaw,cache_distance,cache_w,cache_h,cache_planar,cache_bpr;
 void scene_cache_bind(void *memory,uint32_t bytes){ground_cache=memory;ground_capacity=bytes;cache_valid=0;}
 static void ground_rect(int x0,int y0,int x1,int y1,int z,int col){
  struct pvert v[4];const struct pvert *vp[4];int i,near=0,minx=32767,miny=32767,maxx=-32767,maxy=-32767;
@@ -276,33 +276,74 @@ static void ground_rect(int x0,int y0,int x1,int y1,int z,int col){
  if(scene_culling&&!near&&(maxx<V.wx0*16||minx>=V.wx1*16||maxy<V.wy0*16||miny>=V.wy1*16))return;
  r_ppoly(vp,4,col,0);
 }
+/* Queues are blue, as on the 2D map. */
+#define PATH_COL(x) (!p->reachable[y][x]?22:p->paths[y][x]==2?18:24)
 static void draw_ground(Park *p,const struct surf *s,const MapWindow *b){
  uint32_t size=s->planes?(uint32_t)s->psize*5:(uint32_t)s->w*s->h;
  uint8_t *dest=s->planes?s->planes:s->buf;int x,y;
  int can_cache=ground_cache&&ground_capacity>=size;
  if(can_cache&&cache_valid&&cache_w==s->w&&cache_h==s->h&&cache_bpr==s->bpr&&cache_planar==!!s->planes&&
-    cache_x==p->camera_x&&cache_y==p->camera_y&&cache_yaw==p->camera_yaw&&cache_distance==p->camera_distance&&
+    cache_x==p->camera_x&&cache_y==p->camera_y&&cache_scenario==p->scenario&&cache_yaw==p->camera_yaw&&cache_distance==p->camera_distance&&
     !memcmp(saved_paths,p->paths,sizeof(saved_paths))&&!memcmp(saved_reachable,p->reachable,sizeof(saved_reachable))){
   memcpy(dest,ground_cache,size);return;
  }
  r_clear(0);
- ground_rect(0,0,MAP,MAP,0,11);
+ if(p->scenario==TOWN_SQUARE){
+  ground_rect(0,0,MAP,MAP,0,22);
+  for(y=2;y<MAP;y+=4)ground_rect(0,y,MAP,y+1,0,R_DITHER(22,23));      /* paving */
+  ground_rect(GATE_X-8,GATE_Y-17,GATE_X+9,GATE_Y+1,0,11);
+ }else{
+  ground_rect(0,0,MAP,MAP,0,11);
+  for(y=0;y<MAP;y+=8)ground_rect(0,y,p->scenario==SEASIDE?GATE_X+14:MAP,y+4,0,R_DITHER(11,12));   /* mown stripes */
+  if(p->scenario==SEASIDE){
+   ground_rect(GATE_X+14,0,MAP,MAP,0,17);
+   for(y=1;y<MAP;y+=6)ground_rect(GATE_X+18+(y&7),y,GATE_X+24+(y&7),y+1,0,R_DITHER(17,18));
+   ground_rect(GATE_X+14,0,GATE_X+15,MAP,0,24);ground_rect(GATE_X+15,0,GATE_X+16,MAP,0,18);
+   ground_rect(GATE_X+14,GATE_Y-7,GATE_X+22,GATE_Y-5,2,7);ground_rect(GATE_X+21,GATE_Y-8,GATE_X+24,GATE_Y-4,2,7);
+   for(x=GATE_X+14;x<GATE_X+24;x+=2)ground_rect(x,GATE_Y-7,x+1,GATE_Y-5,3,26);
+  }
+ }
  ground_rect(0,0,MAP,1,1,9);ground_rect(0,MAP-1,MAP,MAP,1,9);
  ground_rect(0,1,1,MAP-1,1,9);ground_rect(MAP-1,1,MAP,MAP-1,1,9);
  for(y=imax(1,b->y0);y<imin(MAP-1,b->y1);y++)for(x=imax(1,b->x0);x<imin(MAP-1,b->x1);){
-  if(p->paths[y][x]){int start=x,col=p->reachable[y][x]?24:22;
+  if(p->paths[y][x]){int start=x,col=PATH_COL(x);
    /* Keep original run endpoints: shortening a perspective edge can change
     * its sub-pixel rounding even though the cut lies beyond the viewport. */
-   while(start>1&&p->paths[y][start-1]&&(p->reachable[y][start-1]?24:22)==col)start--;
-   do{x++;}while(x<MAP-1&&p->paths[y][x]&&(p->reachable[y][x]?24:22)==col);
+   while(start>1&&p->paths[y][start-1]&&PATH_COL(start-1)==col)start--;
+   do{x++;}while(x<MAP-1&&p->paths[y][x]&&PATH_COL(x)==col);
    ground_rect(start,y,x,y+1,1,col);
   }else x++;
  }
  if(can_cache){
   memcpy(ground_cache,dest,size);memcpy(saved_paths,p->paths,sizeof(saved_paths));memcpy(saved_reachable,p->reachable,sizeof(saved_reachable));
-  cache_x=p->camera_x;cache_y=p->camera_y;cache_yaw=p->camera_yaw;cache_distance=p->camera_distance;
+  cache_scenario=p->scenario;cache_x=p->camera_x;cache_y=p->camera_y;cache_yaw=p->camera_yaw;cache_distance=p->camera_distance;
   cache_w=s->w;cache_h=s->h;cache_bpr=s->bpr;cache_planar=!!s->planes;cache_valid=1;
  }else cache_valid=0;
+}
+/* The rides on the 2D map: the 3D models, seen from high above the middle of
+ * the view, at the map's scale (cell pixels a tile; world 0,0 at vx,vy). */
+void scene_above(Park *p,const struct surf *s,int cell,int vx,int vy){
+ int i,height,k,midy=(VIEW_TOP+VIEW_BOTTOM)/2;
+ world=p;surface=s;
+ r_window(0,VIEW_TOP*V.h/SCREEN_H,V.w,VIEW_BOTTOM*V.h/SCREEN_H);
+ /* 3400 up, or as near as the lens allows */
+ k=iclamp(3400*cell/64*(V.w/SCREEN_W)*256/V.fx0,64,1024);while(k>64&&V.fx0*k/256>2000)k-=8;
+ r_zoom(k);height=V.fx*64/(cell*(V.w/SCREEN_W));
+ r_camera((vx-160)*64/cell,(midy-vy)*64/cell,height,CAMERA_STRAIGHT,1024);
+ r_sort_begin(100000);
+ for(i=0;i<MAX_ITEMS;i++)if(p->items[i].used){Attraction *a=&p->items[i];int w,h,x,y,dx,dy;
+  park_dimensions(a->type,a->rotation,&w,&h);x=vx-(a->x+w)*cell;y=vy+a->y*cell;
+  if(x>=SCREEN_W||x+w*cell<=0||y>=VIEW_BOTTOM||y+h*cell<=VIEW_TOP)continue;
+  dx=x+w*cell/2-160;dy=y+h*cell/2-midy;                  /* those further out first: tall ones lean outwards */
+  r_sort_add(dx*dx+dy*dy,item_draw,(void *)(intptr_t)i);
+ }
+ r_sort_draw();r_window_off();
+}
+/* The ground under a point of the screen, in either view. */
+int scene_ground(const Park *p,int mx,int my,int *wx,int *wy){
+ if(p->view_2d){int x0,y0,x1,y1;topdown_project(p,0,0,&x0,&y0);topdown_project(p,MAP*64,MAP*64,&x1,&y1);
+  *wx=(2*(x0-mx)-1)*(MAP*32)/(x0-x1);*wy=(2*(my-y0)+1)*(MAP*32)/(y1-y0);return 1;}
+ scene_camera(p);return ray_plane(mx,my,0,wx,wy);
 }
 void scene_draw(Park *p,const struct surf *s){
  int x,y,i;MapWindow b;world=p;surface=s;memset(&scene_counts,0,sizeof(scene_counts));

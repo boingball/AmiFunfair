@@ -24,6 +24,7 @@ int platform_file(void *data,uint32_t bytes,int action){
  return 0;
 }
 int platform_init(void){
+ topdown_live=1;
  if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_TIMER)){fprintf(stderr,"SDL: %s\n",SDL_GetError());return 0;}
  window=SDL_CreateWindow("AmiFunFair - Ami3D prototype",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,960,600,SDL_WINDOW_RESIZABLE);
  if(!window)goto fail;
@@ -67,7 +68,7 @@ void platform_input(Input *in){SDL_Event e;
   case SDL_MOUSEWHEEL:in->wheel=e.wheel.y;break;
   case SDL_KEYDOWN:if(!e.key.repeat||key(e.key.keysym.sym)==KEY_LEFT||key(e.key.keysym.sym)==KEY_RIGHT||key(e.key.keysym.sym)==KEY_UP||key(e.key.keysym.sym)==KEY_DOWN||key(e.key.keysym.sym)==KEY_ZOOM_IN||key(e.key.keysym.sym)==KEY_ZOOM_OUT)in->key=key(e.key.keysym.sym);break;
   default:break;
- }}in->mx=mx;in->my=my;in->held=!!(SDL_GetMouseState(0,0)&SDL_BUTTON_LMASK);
+ }}in->mx=mx;in->my=my;in->held=!!(SDL_GetMouseState(0,0)&SDL_BUTTON_LMASK);in->rheld=!!(SDL_GetMouseState(0,0)&SDL_BUTTON_RMASK);
 }
 uint32_t platform_ms(void){return SDL_GetTicks();}
 void platform_shutdown(void){SDL_ShowCursor(SDL_ENABLE);if(texture)SDL_DestroyTexture(texture);if(renderer)SDL_DestroyRenderer(renderer);if(window)SDL_DestroyWindow(window);SDL_Quit();texture=0;renderer=0;window=0;}

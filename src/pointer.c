@@ -8,6 +8,9 @@ static void event(volatile FairPointer *p,int type,int key){
 void pointer_init(volatile FairPointer *p){
  p->x=160;p->y=100;p->ready=0;p->buttons=0;p->head=p->tail=0;
 }
+/* After the display was put away for a file: where it was, and a button that
+ * is still down from before is not a new click. */
+void pointer_resume(volatile FairPointer *p){p->ready=0;p->buttons=3;p->head=p->tail=0;}
 void pointer_sample(volatile FairPointer *p,uint16_t counters,int buttons){
  int x=counters&255,y=counters>>8;
  if(p->ready){p->x+=(int8_t)(x-p->oldx);p->y+=(int8_t)(y-p->oldy);}
