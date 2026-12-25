@@ -10,7 +10,7 @@ SDL_CFLAGS = $(shell sdl2-config --cflags)
 SDL_LIBS = $(shell sdl2-config --libs)
 QEMU_68K ?= qemu-m68k
 AMIGA_FLAGS = -m68020-60 -O2 -Wall -Wextra -Wno-misleading-indentation -ffreestanding -fno-builtin -fno-pic -fno-pie -fno-common -fomit-frame-pointer -nostdlib -static -Iami3d/src/amiga -Iami3d/demo -Wl,--emit-relocs -Wl,--no-warn-rwx-segments -Wl,--build-id=none -Wl,-T,ami3d/demo/amiga.ld
-AMIGA_SRC = src/platform_amiga.c src/pointer.c src/native_video.c src/vblank_68k.S ami3d/demo/start.S ami3d/src/amiga/render_68k.S ami3d/src/amiga/lmath_68k.S ami3d/src/amiga/lmath.c
+AMIGA_SRC = src/platform_amiga.c src/brand_data.c src/pointer.c src/native_video.c src/vblank_68k.S ami3d/demo/start.S ami3d/src/amiga/render_68k.S ami3d/src/amiga/lmath_68k.S ami3d/src/amiga/lmath.c
 .PHONY: all pc host test test_pc test_68k test_asan bench_68k amiga adf clean
 all: pc
 build:
@@ -69,5 +69,14 @@ build/AmiFunFair: build/AmiFunFair.elf ami3d/tools/elf2hunk.py
 adf: build/AmiFunFair.adf
 build/AmiFunFair.adf: build/AmiFunFair ami3d/tools/mkadf.py
 	$(PYTHON) ami3d/tools/mkadf.py $@ AmiFunFair $<
+# The drawer as it is put on a disk, with its icons (tools/wbicons.py --write
+# icons draws those).
+.PHONY: drawer
+drawer: amiga
+	mkdir -p build/release/AmiFunFair
+	cp build/AmiFunFair build/release/AmiFunFair/
+	cp README.md build/release/AmiFunFair/ReadMe
+	cp icons/AmiFunFair.info icons/ReadMe.info build/release/AmiFunFair/
+	cp icons/AmiFunFair-drawer.info build/release/AmiFunFair.info
 clean:
 	rm -rf build

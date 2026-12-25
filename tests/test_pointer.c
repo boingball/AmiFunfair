@@ -25,5 +25,9 @@ int main(void){
   stop=(sprite[1]>>8)|((sprite[1]&2)<<7);
   assert(h==(unsigned)x+0x81&&v==(unsigned)y+44&&stop-v==POINTER_HEIGHT);
  }
+ /* A button held while the display was away is not a new click; the next is. */
+ {int px,py;pointer_init(&p);pointer_sample(&p,0,0);pointer_sample(&p,0x0a0a,1);assert(pointer_pop(&p,&e));px=p.x;py=p.y;
+  pointer_resume(&p);pointer_sample(&p,0x4040,1);pointer_sample(&p,0x4040,0);
+  assert(!pointer_pop(&p,&e)&&p.x==px&&p.y==py);pointer_sample(&p,0x4040,1);assert(pointer_pop(&p,&e)&&e.type==POINTER_LEFT);}
  puts("pointer: VBlank wraparound, latched click positions, queue and sprite coordinates passed");return 0;
 }
